@@ -5,11 +5,29 @@ description: Design of the companion's musical responses in echo-flute-flow — 
 
 # Musical companion dialogue
 
+**Direction update — 18 November 2026:** Read `docs/COMPANION_ANCHOR.md`. Evolve together is
+the default: shared discovery through sound, with optional note names and no imposed lesson.
+The user's explicit reactions guide preferences; recurrence alone does not prove enjoyment.
+Teacher-led progression below applies only to optional Guided practice. Musical experts are
+useful reviewers, not a prerequisite for free exploration. Preserve audio fidelity, and label
+observations, hypotheses and subjective preference separately.
+
 **Lens:** François Pachet's *Continuator* (a system that continues a player's phrase in
 their own style, so the player feels mirrored and extended), George Lewis's *Voyager*
 (the computer as an improvising partner with its own voice), and the jugalbandi tradition of
 sawal-jawab (question and answer). The companion is a duet partner who is a little wiser.
 It is not a grader.
+
+## Current default: Evolve together
+
+`src/music/evolution.ts` owns the default dialogue. The first exchanges mirror; subsequent
+choices use the player's note palette, recurrent motif families and explicit feedback.
+Mirror, change one turn, repeat an ending, or recall a shared idea. No offer obligation or
+inferred-raga correction. Optional ACP proposals are bounded, expiring suggestions for a
+future turn. See `docs/AGENT_REFLECTION.md` for the implemented contract.
+
+The move catalogue and teacher-style offers below describe legacy/free response and optional
+guided paths in `companion.ts` and `practice.ts`, not the default evolution policy.
 
 ## The loop
 
@@ -106,7 +124,7 @@ Record what it has been checked against, so no one mistakes a guess for a fact.
 
 ## Explicit practice styles (November 2026)
 
-The app defaults to `practiceTurn` in `src/music/practice.ts`. It interleaves literal echoes
+Optional Guided practice calls `practiceTurn` in `src/music/practice.ts`. It interleaves literal echoes
 with a remembered sequence of small note-familiarity exercises, then existing pakad
 fragments. Each exercise needs two recognized imitations on separate offers before the next
 one. Matching requires the same pitch-class sequence and broadly matching relative note

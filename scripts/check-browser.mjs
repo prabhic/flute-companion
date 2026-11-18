@@ -49,19 +49,71 @@ const listening = () => status('Your turn');
 try {
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.getByRole('button', { name: 'Evolve together', exact: true }).getAttribute('aria-pressed'), 'true', 'exploration is the new default');
   await click('Play tanpura drone');
   await click('Begin');
-  await status('Hold your Sa');
+  await status('Hold a home note');
   assert.equal(await page.getByRole('button', { name: 'Play tanpura drone', exact: true }).getAttribute('aria-pressed'), 'false', 'tuning silences the drone');
   await page.waitForTimeout(3400);
   await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.55 }]));
   await page.waitForTimeout(1000);
   await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.55 }]));
   await page.waitForTimeout(1000);
-  await status('Hold your Sa'); // two disconnected short tones must not calibrate
+  await status('Hold a home note'); // two disconnected short tones must not calibrate
   await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 1.9 }]));
   await listening();
   await page.waitForTimeout(600);
+  // Exploration learns from explicit reactions, with no guided offers or note labels.
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
+  await status('Listen…');
+  await listening();
+  await page.getByRole('img', { name: 'Your phrase shape', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'You lead', exact: true }).count(), 0);
+  await click('More like this');
+  assert.equal(await page.getByRole('button', { name: 'More like this', exact: true }).isEnabled(), false, 'one reaction per reply');
+  const evolved = await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).evolution);
+  assert.equal(evolved.turns, 1);
+  assert.equal(evolved.preferences.mirror.more, 1);
+  assert.ok(evolved.motifs.some((m) => m.liked === 1));
+  await click('Rest');
+  await page.reload();
+  await click('Begin');
+  await listening();
+  await page.getByText('Ideas you like become part of our shared sound.', { exact: true }).waitFor();
+  let reflectionCalls = 0;
+  await page.route('**/api/companion/reflect', async (route) => {
+    reflectionCalls++;
+    const input = route.request().postDataJSON();
+    assert.equal(input.basedOnTurn, 2);
+    assert.equal(input.motifs[0].notes[0].at, undefined, 'no capture timestamps sent to the agent');
+    await route.fulfill({ json: { basedOnTurn: input.basedOnTurn, action: 'turn', reason: 'A nearby turn may be interesting.' } });
+  });
+  await click('Settings');
+  await page.getByRole('switch', { name: /Agent reflection/ }).click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
+  await status('Listen…');
+  await listening();
+  assert.equal(reflectionCalls, 1, 'optional reflection requested after a batch');
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
+  await status('Listen…');
+  await listening();
+  await click('Engineering');
+  await page.getByLabel('Evolution evidence').getByText(/turn · agent/).waitFor();
+  await click('Companion');
+  await click('Another direction');
+  const afterFeedback = await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).evolution);
+  assert.equal(afterFeedback.preferences.turn.different, 1);
+  await click('Settings');
+  await page.getByRole('switch', { name: /Agent reflection/ }).click();
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/companion/reflect');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({ path: '/tmp/flute-evolve-mobile.png', fullPage: true });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'evolution mobile has no horizontal overflow');
+  await page.setViewportSize({ width: 1100, height: 1000 });
+  await page.screenshot({ path: '/tmp/flute-evolve-desktop.png', fullPage: true });
   await click('Echo me');
   await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
   await status('Listen…');
@@ -74,7 +126,74 @@ try {
   await status('Listen…');
   await listening();
 
-  await click('Learn together');
+  // Ultra replays the captured hops through the same pipeline code and must reproduce what live heard.
+  await click('Ultra');
+  await page.getByText('✓ baseline matches live').waitFor();
+  assert.equal(await page.locator('svg[aria-label^="YIN difference curve"]').count(), 1, 'YIN curve for a phrase window');
+  await page.getByLabel('yin.minHz').focus();
+  await page.keyboard.press('End'); // 400 Hz: Sa (330 Hz) is now outside YIN's search
+  await page.getByText('FIRST CHANGE', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.screenshot({ path: '/tmp/flute-ultra.png', fullPage: true });
+  await click('Reset all');
+  await page.waitForFunction(() => !document.body.innerText.includes('FIRST CHANGE'));
+  await page.setViewportSize({ width: 1100, height: 1000 });
+
+  // Engineering is an observer of the same running session, including real output samples.
+  const streamsBefore = await page.evaluate(() => window.testMic.streams.length);
+  await click('Engineering');
+  await page.locator('.engineering[data-phase="listening"]').waitFor();
+  assert.equal(await page.evaluate(() => window.testMic.streams.length), streamsBefore, 'view switch retains microphone');
+  await click('Inspect Play back');
+  await page.getByText('A reply with room to breathe.', { exact: true }).waitFor();
+  await click('Inspect Understand');
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 1.1 }, { semi: 2, dur: 1.1 }, { semi: 4, dur: 1.1 }]));
+  await page.locator('.engineering[data-phase="playing"]').waitFor();
+  await page.waitForFunction(() => /[3-5]\d{2}\.\d Hz/.test(document.querySelector('.eng-node:nth-child(2)').textContent));
+  assert.ok(await page.locator('.eng-pitch-trace path').count(), 'pitch trail contains measured frames');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.screenshot({ path: '/tmp/flute-engineering-listening.png', fullPage: true });
+  await status('Listen…');
+  await page.waitForFunction(() => document.querySelector('.eng-node:nth-child(5)').textContent.includes('Your recording'));
+  await page.waitForFunction(() => !document.querySelector('.eng-output .eng-instrument-heading').textContent.includes('−∞'));
+  assert.ok((await page.locator('.eng-feedback').innerText()).includes('INPUT ANALYSIS GATED'), 'feedback guard is visible during reply');
+  assert.ok(await page.locator('.eng-note-chip').count() >= 6, 'heard and reply notes are rendered');
+  await page.screenshot({ path: '/tmp/flute-engineering-reply.png', fullPage: true });
+  await listening();
+  await click('Again, slower');
+  await page.waitForFunction(() => document.querySelector('.eng-node:nth-child(5)').textContent.includes('Flute synthesis'));
+  await click('Stage view');
+  assert.equal(await page.locator('.eng-inspector').isVisible(), false, 'stage view removes explanatory panels');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => document.querySelector('.eng-node:nth-child(5)').classList.contains('is-active'));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: '/tmp/flute-engineering-stage.png', fullPage: true });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'desktop stage fits the screen for recording');
+  await click('Companion');
+  await status('Listen…');
+  await listening();
+  assert.equal(await page.evaluate(() => window.testMic.streams.length), streamsBefore, 'switching during playback keeps the same session');
+  await click('Engineering');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: '/tmp/flute-engineering-mobile.png', fullPage: true, animations: 'disabled' });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'engineering mobile has no horizontal overflow');
+  await click('Rest');
+  await page.locator('.engineering[data-phase="idle"]').waitFor();
+  assert.equal(await page.locator('.eng-node.is-active').count(), 0, 'Rest clears active pipeline stages');
+  await page.getByText('DISCONNECTED', { exact: true }).waitFor();
+  await click('Vary a little');
+  await page.getByText('Local musical rules', { exact: true }).waitFor();
+  await click('Echo me');
+  await page.reload();
+  await page.locator('.engineering').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Engineering', exact: true }).getAttribute('aria-pressed'), 'true', 'view choice persists');
+  await click('Companion');
+  await page.setViewportSize({ width: 1100, height: 1000 });
+  await click('Begin');
+  await listening();
+
+  await click('Guided practice');
   await click('You lead');
   await status('Listen…');
   await listening();
@@ -131,6 +250,7 @@ try {
   await click('Forget our history');
   await page.keyboard.press('Escape');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).practice.progress), {});
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).evolution.motifs), []);
   await page.evaluate(() => {
     localStorage.setItem('echo-flute-flow:settings', JSON.stringify({ tuned: false, mode: 'beat' }));
     localStorage.setItem('echo-flute-flow:journey', '{broken json');
@@ -139,7 +259,7 @@ try {
   await click('Begin');
   await listening();
   await click('Back to flute');
-  await status('Hold your Sa');
+  await status('Hold a home note');
   await click('Rest');
   // Force one load failure, then use the real worklet on retry.
   await page.reload();
@@ -158,10 +278,47 @@ try {
   await status('Resting');
   assert.ok(await page.evaluate(() => window.testMic.streams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))), 'worklet failure releases input');
   await click('Begin');
-  await status('Hold your Sa');
+  await status('Hold a home note');
   await click('Rest');
+  await click('Engineering');
+  await click('Play beats with me');
+  await click('Inspect Understand');
+  await page.getByText('Finding the attack in every stroke.', { exact: true }).waitFor();
+  await page.getByText('Stroke onsets', { exact: true }).waitFor();
+  await click('Begin');
+  await listening();
+  await click('Rest');
+  // A late model result after Rest must not restore a pending decision or change memory.
+  await page.evaluate(() => {
+    localStorage.setItem('echo-flute-flow:settings', JSON.stringify({ playVersion: 2, style: 'evolve', tuned: true, saHz: 330, agentReflection: true }));
+    localStorage.setItem('echo-flute-flow:journey', JSON.stringify({ evolution: { version: 1, turns: 1 } }));
+  });
+  await page.reload();
+  let releaseReflection;
+  let gotRequest = false;
+  await page.route('**/api/companion/reflect', async (route) => {
+    gotRequest = true;
+    await new Promise((resolve) => { releaseReflection = resolve; });
+    try { await route.fulfill({ json: { basedOnTurn: 2, action: 'turn', reason: 'This result arrived after Rest.' } }); } catch { /* aborted browser request */ }
+  });
+  await click('Begin');
+  await listening();
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }]));
+  await status('Listen…');
+  assert.equal(gotRequest, true);
+  await click('Rest');
+  const memoryAtRest = await page.evaluate(() => localStorage.getItem('echo-flute-flow:journey'));
+  releaseReflection();
+  await page.waitForTimeout(200);
+  await status('Resting');
+  await page.getByLabel('Evolution evidence').getByText('Agent reflection: enabled · waiting for a phrase batch', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('echo-flute-flow:journey')), memoryAtRest);
+  await page.unroute('**/api/companion/reflect');
+  await click('Companion');
+  await page.setViewportSize({ width: 1100, height: 1000 });
+  await page.screenshot({ path: '/tmp/flute-evolve-ready.png', fullPage: true });
   assert.deepEqual(errors, [], 'no browser exceptions');
-  console.log('✓ tuning, microphone → worklet → echo, replay, slower playback, learning, memory, Rest, permission cancellation/recovery, and mobile layout');
+  console.log('✓ reciprocal evolution, preference persistence, optional agent proposals and late-result cancellation; engineering telemetry, live input/output, view switching, stage mode, persistence, mobile layout; tuning, microphone → worklet → echo, replay, slower playback, learning, memory, Rest, permission cancellation/recovery, and mobile layout');
 } catch (error) {
   console.error(await page.locator('body').innerText());
   console.error('Browser errors:', errors);

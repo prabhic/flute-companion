@@ -1,53 +1,50 @@
-
 # Vision
 
-A **companion web app** for learning to play the Indian flute (Bansuri).
-The app is not a static tutorial but an **interactive musical partner** — it listens, responds, and gently guides.
+A bansuri companion that develops a **shared musical language** with the player.
 
----
+The player learns through enjoyment: listen, play, notice a pattern, try a small variation,
+repeat what feels meaningful. The companion participates in that exploration. It reflects,
+remembers, offers possibilities and changes its responses as the relationship develops.
 
-## Core Intention
+**Our anchor:** stay faithful to the player's sound, use musical structure to offer coherent
+possibilities, and let shared discoveries shape the companion over time.
 
-The app acts like a **companion flute player**:
-
-* It listens to what I play on my bansuri.
-* It plays back my notes with **subtle modifications** — sometimes correcting, sometimes extending.
-* It gradually introduces **beautiful tunes and variations**, helping me discover the **full spectrum of bansuri playing**.
-
-Learning happens through **playful musical dialogue**, rather than rigid lessons. The app evolves with me, becoming both **teacher and duet partner**.
-
----
+Read [the companion anchor](docs/COMPANION_ANCHOR.md) for the accepted direction, conceptual
+backbone, evidence boundaries and continuity across development sessions. This direction was
+clarified by the user on 18 November 2026 and supersedes a teacher-led default roadmap.
 
 ## Principles
 
-1. **Companionship over instruction**
-   The app should feel like a friend or mentor playing alongside me, not a strict teacher.
+1. **Play comes first.** No required Sa–Re–Ga progression, imitation tests or upfront theory.
+   Guided practice is an optional mode, not the organizing principle.
+2. **Hear the person in the phrase.** Preserve breath, timing, dynamics and ornaments;
+   don't reduce identity to a sequence of note names.
+3. **Learn from each other.** The player's discoveries and explicit reactions alter the
+   companion's memory and future choices. Small variations offer new possibilities to the player.
+4. **Knowledge is a backbone, not a prescription.** Music theory, instrumental knowledge,
+   Indian traditions, acoustics and algorithms inform choices. The player's own preferences
+   determine which explorations are worth returning to.
+5. **Keep agency and uncertainty visible.** Recurrence is not necessarily enjoyment, an
+   inference is not a fact, and a suggested variation is not a correction.
+6. **Keep sound immediate.** Local audio works independently. Optional model/agent reflection
+   happens in the background and never blocks the musical response.
 
-2. **Exploration through sound**
-   Learning comes from hearing, imitating, and improvising — not from reading notation or rigid theory.
+## Experience
 
-3. **Progressive introduction of beauty**
-   Over time, the app should expose me to **ragas, ornaments, and phrasing** in Indian flute music, making learning organic and joyful.
+- Bring any little idea; pause to hear it reflected or developed.
+- Follow an appealing variation, invent a different one, or simply keep playing.
+- “More like this” and “Another direction” gently shape future replies.
+- Familiar ideas can return across sessions; note names and musical traditions are optional
+  ways of exploring them.
+- No grades, streaks or obligation to imitate. Engineering mode may expose actual measurements
+  and decisions without making them the player's goal.
 
-4. **Adaptive responsiveness**
-   The app must always react to my playing in a way that feels alive, musical, and supportive.
+## Honest evolution
 
----
+The app evolves through remembered patterns, preferences and response choices. Model reasoning
+can expand its musical possibilities. Changes to the executable itself remain deliberate,
+reviewable development; neither local memory nor a model connection is proof of online model
+training or autonomous musical understanding.
 
-## Constraints
-
-* ❌ **No rigid scoring systems** (avoid “gamification” that distracts from musical flow).
-* ❌ **No Western-style sheet music learning** — focus on **listening, imitation, and improvisation** instead.
-* ❌ **No overwhelming theory upfront** — concepts of raga, tala, or ornamentation should emerge gradually and naturally.
-* ❌ **No robotic playback** — responses must always feel human-like and musically alive.
-* ✅ Keep it **lightweight, joyful, and playful**.
-* ✅ Prioritize **immersion in sound and feel** over analytics or metrics.
-
----
-
-## Desired Outcomes
-
-* I feel more confident playing bansuri.
-* I naturally absorb new tunes and styles without forced practice.
-* Playing with the app feels **fun, alive, and musically rewarding**.
-* Over time, I grow closer to the **soul of Indian flute music**.
+We judge progress by listening: does this feel connected, enjoyable, personal and worth playing
+with again? Document what is implemented, what has been tested, and what remains an experiment.

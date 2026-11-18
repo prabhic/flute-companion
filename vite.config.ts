@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 5180,
+    proxy: { '/api/companion': { target: 'http://127.0.0.1:5181' } },
     strictPort: true, // 8080 clashes with a local Java service
     // For microphone access in development, ensure you're using localhost
     // If you need HTTPS, uncomment the lines below and provide certificates

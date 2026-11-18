@@ -6,9 +6,9 @@ export function rms(buf: Float32Array): number {
   return Math.sqrt(s / buf.length);
 }
 
-export function yin(buf: Float32Array, sampleRate: number, minHz = 120, maxHz = 2400, threshold = 0.15) {
+/** YIN steps 1–2: cumulative mean normalised difference d′(τ), τ ∈ [0, tauMax]. */
+export function cmndf(buf: Float32Array, sampleRate: number, minHz = 120) {
   const W = buf.length >> 1;
-  const tauMin = Math.max(2, Math.floor(sampleRate / maxHz));
   const tauMax = Math.min(W - 1, Math.ceil(sampleRate / minHz));
   const d = new Float32Array(tauMax + 1);
 
@@ -21,13 +21,19 @@ export function yin(buf: Float32Array, sampleRate: number, minHz = 120, maxHz = 
     d[tau] = sum;
   }
 
-  // Cumulative mean normalised difference.
   d[0] = 1;
   let running = 0;
   for (let tau = 1; tau <= tauMax; tau++) {
     running += d[tau];
     d[tau] = running ? (d[tau] * tau) / running : 1;
   }
+  return d;
+}
+
+export function yin(buf: Float32Array, sampleRate: number, minHz = 120, maxHz = 2400, threshold = 0.15) {
+  const d = cmndf(buf, sampleRate, minHz);
+  const tauMax = d.length - 1;
+  const tauMin = Math.max(2, Math.floor(sampleRate / maxHz));
 
   let tau = -1;
   for (let t = tauMin; t <= tauMax; t++) {

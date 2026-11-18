@@ -16,16 +16,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Development server runs on `localhost:5180` with IPv6 support (`::`)
 - Microphone access requires localhost or HTTPS for browser security
 
+## Accepted direction (18 November 2026)
+
+Read `docs/COMPANION_ANCHOR.md`. **Evolve together** is the default: reciprocal musical discovery,
+not a prescribed syllabus. Theory supplies possibilities; the player's material and explicit
+preferences shape our shared vocabulary. `src/music/evolution.ts` owns bounded motif memory,
+preference adaptation and constrained actions. Agent reflection is optional and asynchronous;
+see `docs/AGENT_REFLECTION.md`. A model proposal is not an observation or a tool to rewrite code.
+The earlier research audit's teacher-led priority is superseded by this user clarification.
+
 ## Architecture Overview
 
-A **bansuri companion** (see `VISION.md`): it listens to a phrase, then plays it back —
-echoing in the player's **own recorded sound** (only corrected notes are pitch-shifted),
-extending, answering, and progressively introducing ornaments. Once a raga is known it also
-**leads**: offers a phrase, recognises when it's caught, replays it after a miss. It remembers
-the player across sessions (localStorage, never scores). No Western notation.
+A **bansuri companion** (see `VISION.md`) listens to a phrase and responds. The default
+**Evolve together** path reflects the player's material, tries small transformations, and
+remembers motifs and explicit preferences across sessions. Eligible echoes use the player's
+recorded sound. Guided offers and imitation matching are opt-in. Engineering observes the
+same running audio path. Agent reflection is an optional background ACP connection.
 
 ### Expert skills (load before working in that area)
-`.claude/skills/` holds six project skills — use them:
+`.claude/skills/` holds project skills — use them:
 - `bansuri-raga-teaching` — raga data, sargam, just intonation, ornaments, pedagogy
 - `realtime-pitch-dsp` — YIN, phrase gating, segmentation, mic/feedback rules
 - `breath-expression-analysis` — HOW a note is blown: strength, breath pulses, accent, swell/fade,
@@ -34,6 +43,9 @@ the player across sessions (localStorage, never scores). No Western notation.
 - `flute-sound-synthesis` — breathy voice, meend/kan playback, tanpura, reverb
 - `musical-companion-dialogue` — response moves, raga emergence, whispers
 - `calm-practice-ux` — orb-centred, metric-free UI and copy
+- `musical-companion-evaluation` — listening/playback fidelity and teaching reviews using
+  real recordings, teacher annotations, uncertainty and learner outcomes; see
+  `docs/research/companion-intelligence-review.md` for the initial audit and improvement plan
 - `rhythm-companion` — beat mode: stroke onsets (tabla, table, anything), grid/cycle inference,
   tabla replies (echo/fill/roll/answer/tihai) that land on the player's own sam
 
@@ -51,14 +63,17 @@ mic → capture worklet (audio thread, 2048/1024 hop, audio-clock time)
 ```
 src/music/swara.ts      sargam labels, just ratios, bansuri keys (pure)
 src/music/ragas.ts      7 beginner ragas, matchRaga, histogram (pure)
+src/music/evolution.ts  evolveTurn: shared motifs, explicit preferences, constrained agent proposals
 src/music/companion.ts  composeResponse: echo/extend/answer/ornament/pakad (pure, seeded rng)
 src/music/rhythm.ts     beat mode: toBeat (grid + cycle), respondBeat, nextSam (pure)
 src/music/check.ts      runnable self-check for all pure code → `npm run check`
 src/audio/pitch.ts      yin(), rms() (pure)
+src/audio/pipeline.ts   Tuning + analyseWindow() (live gate→YIN→voicing) + replay() of a captured phrase (pure)
 src/audio/phrase.ts     segmentNotes(): notes + meend + breath expression (pure)
 src/audio/onset.ts      detectOnsets(): stroke onsets + low/high class (pure)
 src/audio/voice.ts      Web Audio: output bus + reverb, playPhrase(), playOwnVoice(), playBeat(), startDrone()
 public/capture.worklet.js  audio-thread capture (served as a file: worklets can't load data: URLs)
+src/components/UltraEngineering.tsx  ?ultra: per-block algorithms, edge payloads, tunable params, baseline-vs-tuned replay
 src/components/HeardPanel.tsx  hidden "What I heard" view (?heard or H) + fixture export
 fixtures/               real-playing fixtures; npm run check fails if analysis disagrees
 src/hooks/useCompanion.ts  the listen → respond state machine (loop state in refs!)
@@ -66,7 +81,7 @@ src/components/Companion.tsx  the whole UI
 ```
 
 ### Rules
-- Pure modules in `src/music` and `src/audio/{pitch,phrase,onset}.ts` use relative `.ts` imports
+- Pure modules in `src/music` and `src/audio/{pitch,phrase,onset,pipeline}.ts` use relative `.ts` imports
   so `npm run check` runs them in Node without a bundler. Keep them free of DOM/Web Audio.
 - Analysis runs in `onWindow` (called by the worklet), never a rAF loop. Its state lives in
   the `s` ref in `useCompanion`, never React state.
@@ -93,7 +108,7 @@ src/components/Companion.tsx  the whole UI
 
 ## Remembered practice path
 
-`src/music/practice.ts` now owns **Learn together** (the default): two free echoes, a short
+`src/music/practice.ts` owns optional **Guided practice**: two free echoes, a short
 Sa-relative offer, two recognized imitations on separate offers before advancing. Missed
 phrases replay more slowly, then give way to free play without advancing. Per-raga progress
 is validated and persisted in journey memory. Discover together moves through existing

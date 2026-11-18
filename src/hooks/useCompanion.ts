@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { yin, rms } from '@/audio/pitch';
+import { rms } from '@/audio/pitch';
+import { analyseWindow, cloneTuning, TUNING_DEFAULTS, type Capture, type Tuning } from '@/audio/pipeline';
 import { segmentNotes, type Frame } from '@/audio/phrase';
 import { createOutput, playBeat, playOwnVoice, playPhrase, startDrone, type Recording } from '@/audio/voice';
 import { createOnsets, detectOnsets } from '@/audio/onset';
+import { clearPhraseTelemetry, createTelemetry, trace, type AudioTelemetry } from '@/audio/telemetry';
 import { nextSam, respondBeat, toBeat, type Hit, type Slot } from '@/music/rhythm';
 import { composeResponse, type Note, type Offer, type Response, type Technique } from '@/music/companion';
 import { addToHistogram, matchRaga, ragaById, type Raga } from '@/music/ragas';
-import { hzToCents, BANSURI_KEYS } from '@/music/swara';
+import { BANSURI_KEYS } from '@/music/swara';
 import { freshPractice, restorePractice, practiceFocus, practiceTurn, type PracticeMemory, type PracticeStyle } from '@/music/practice';
+import { evolveTurn, freshEvolution, restoreEvolution, reactToEvolution, parseReflection, reflectionContext, type EvolutionMemory, type EvolutionDecision, type Reaction, type Reflection } from '@/music/evolution';
 
 export type Phase = 'idle' | 'starting' | 'listening' | 'playing' | 'responding' | 'tuning';
 
 interface Settings {
+  playVersion: 2;
+  agentReflection: boolean;
+  showNotes: boolean;
   style: PracticeStyle;
   saHz: number;
   tuned: boolean; // Sa was measured from the player's own flute (octave included)
@@ -20,18 +26,19 @@ interface Settings {
   mode: 'flute' | 'beat'; // beat = strokes on a tabla, a table, anything (rhythm-companion skill)
 }
 
-const DEFAULTS: Settings = { style: 'learn', saHz: BANSURI_KEYS.find((k) => k.key === 'E')!.saHz, tuned: false, ownVoice: true, ragaId: 'follow', mode: 'flute' };
+const DEFAULTS: Settings = { playVersion: 2, agentReflection: false, showNotes: false, style: 'evolve', saHz: BANSURI_KEYS.find((k) => k.key === 'E')!.saHz, tuned: false, ownVoice: true, ragaId: 'follow', mode: 'flute' };
 const STORE = 'echo-flute-flow:settings';
 
 // What the companion remembers of you between sessions — never a score (VISION: no gamification).
 interface Journey {
+  evolution: EvolutionMemory;
   practice: PracticeMemory;
   exchanges: number; // how far our dialogue has come
   lastRaga: string | null;
   heard: Record<Technique, number>; // techniques you have played at least once
 }
 const JOURNEY = 'echo-flute-flow:journey';
-const FRESH: Journey = { practice: freshPractice(), exchanges: 0, lastRaga: null, heard: { glide: 0, swell: 0, pulse: 0, shake: 0 } };
+const FRESH: Journey = { evolution: freshEvolution(), practice: freshPractice(), exchanges: 0, lastRaga: null, heard: { glide: 0, swell: 0, pulse: 0, shake: 0 } };
 const loadJourney = (): Journey => {
   try {
     const j = JSON.parse(localStorage.getItem(JOURNEY) ?? '{}');
@@ -40,9 +47,10 @@ const loadJourney = (): Journey => {
       lastRaga: ragaById(j?.lastRaga)?.id ?? null,
       heard: Object.fromEntries(Object.keys(FRESH.heard).map((k) => [k, Number.isFinite(j?.heard?.[k]) && j.heard[k] >= 0 ? j.heard[k] : 0])) as Journey['heard'],
       practice: restorePractice(j?.practice),
+      evolution: restoreEvolution(j?.evolution),
     };
   } catch {
-    return { ...FRESH, heard: { ...FRESH.heard }, practice: freshPractice() };
+    return { ...FRESH, heard: { ...FRESH.heard }, practice: freshPractice(), evolution: freshEvolution() };
   }
 };
 const saveJourney = (j: Journey) => {
@@ -56,26 +64,23 @@ const MAX_RESUME = 12; // a returning player resumes the dialogue, capped so it 
 
 const loadSettings = (): Settings => {
   try {
-    const { saHz, tuned, ownVoice, ragaId, mode, style } = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE) ?? '{}') };
+    const stored = JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {};
+    const { saHz, tuned, ownVoice, ragaId, mode, style, agentReflection, showNotes } = { ...DEFAULTS, ...stored };
     return {
       saHz: Number.isFinite(saHz) && saHz >= 120 && saHz <= 1200 ? saHz : DEFAULTS.saHz,
       tuned: tuned === true && Number.isFinite(saHz) && saHz >= 120 && saHz <= 1200,
       ownVoice: ownVoice !== false, ragaId: ragaById(ragaId)?.id ?? 'follow',
       mode: mode === 'beat' ? 'beat' : 'flute',
-      style: style === 'echo' || style === 'vary' ? style : 'learn',
+      playVersion: 2, agentReflection: agentReflection === true, showNotes: showNotes === true,
+      style: style === 'echo' || style === 'vary' ? style : style === 'learn' && stored.playVersion === 2 ? 'learn' : 'evolve',
     };
   } catch {
     return DEFAULTS;
   }
 };
 
-const SILENCE_TO_END = 0.7; // s of quiet that ends a phrase
-const MAX_PHRASE = 12; // s
 const TAIL = 0.8; // s of reverb the mic must not hear
 const TUNE_TIME = 1.5; // s of held Sa for calibration
-// Lowest pitch a bansuri plays is mandra Pa (-500¢); every tanpura string sits at or below
-// -1200¢. Anything under this is the drone (or a hum), never the flute.
-const FLUTE_LOW = -700;
 const TUNE_STEADY = 40; // ¢ a held Sa may wander before the hold starts over
 const PREROLL = 8; // windows (~0.17s) kept before a phrase starts, so the attack isn't clipped
 // Moves that mirror the player's own notes can be voiced with the player's own recording.
@@ -84,6 +89,8 @@ const BEAT_WAIT = [0.8, 1.6]; // s of quiet that ends a beat: twice its longest 
 const MAX_BEAT = 8; // s — a beat that never pauses still gets an answer
 
 export function useCompanion() {
+  const telemetry = useRef<AudioTelemetry>(null);
+  if (!telemetry.current) telemetry.current = createTelemetry();
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [phase, setPhase] = useState<Phase>('idle');
   const [level, setLevel] = useState(0);
@@ -96,15 +103,20 @@ export function useCompanion() {
   const [droneOn, setDroneOn] = useState(false);
   const [tuneProgress, setTuneProgress] = useState(0);
   // The raw material of the last phrase, for the hidden "What I heard" view and fixtures.
-  const [lastPhrase, setLastPhrase] = useState<{ frames: Frame[]; refDb: number; notes: Note[]; saHz: number } | null>(null);
+  const [lastPhrase, setLastPhrase] = useState<{ frames: Frame[]; refDb: number; notes: Note[]; saHz: number; capture: Capture; tuning: Tuning } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [practice, setPractice] = useState(() => loadJourney().practice);
   const [canReplay, setCanReplay] = useState(false);
+  const [evolution, setEvolution] = useState(() => loadJourney().evolution);
+  const [decision, setDecision] = useState<EvolutionDecision | null>(null);
+  const [agentState, setAgentState] = useState<{ status: 'off' | 'ready' | 'thinking' | 'unavailable'; ms?: number }>({ status: 'off' });
   const [beat, setBeat] = useState<{ heard: Slot[]; reply: Slot[] }>({ heard: [], reply: [] });
 
   // Audio callbacks use refs so permission waits and worklet messages never read stale React state.
   const s = useRef({
     session: 0,
+    reflection: null as Reflection | null,
+    reflectionRequest: null as AbortController | null,
     sink: null as GainNode | null,
     practiceTurns: 0,
     lastReply: null as { res: Response; notes: Note[]; rec: Recording | null } | null,
@@ -142,6 +154,7 @@ export function useCompanion() {
     onsets: createOnsets(),
     hits: [] as Hit[], // the beat being played
     beatExchange: 0,
+    tuning: cloneTuning(TUNING_DEFAULTS), // session-only; Ultra engineering view may apply a tuned copy
     settings,
   });
   s.current.settings = settings;
@@ -163,6 +176,18 @@ export function useCompanion() {
   };
 
   const go = (p: Phase) => {
+    if (s.current.phase !== p) {
+      const info = {
+        idle: ['capture', 'Session resting', 'Microphone released; playback stopped.'],
+        starting: ['capture', 'Opening microphone', 'Waiting for browser permission and capture worklet.'],
+        listening: ['capture', 'Listening for your phrase', 'Input analysis resumes after the feedback guard.'],
+        playing: ['phrase', 'Collecting your phrase', 'Audio-clock frames and your original sound are held in memory.'],
+        responding: ['output', 'Reply scheduled', 'Input analysis is gated until playback and its tail finish.'],
+        tuning: ['analysis', 'Calibrating Sa', 'Measuring the median pitch of a steady 1.5-second hold.'],
+      } as const;
+      const [stage, label, detail] = info[p];
+      trace(telemetry.current, stage, label, detail);
+    }
     s.current.phase = p;
     setPhase(p);
   };
@@ -172,19 +197,64 @@ export function useCompanion() {
     if (!st.ctx) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       st.ctx = new Ctx();
-      st.out = createOutput(st.ctx);
+      const monitor = st.ctx.createAnalyser();
+      monitor.fftSize = 2048;
+      st.out = createOutput(st.ctx, monitor);
+      Object.assign(telemetry.current, { context: st.ctx, output: monitor });
     }
     if (st.ctx.state === 'suspended') await st.ctx.resume();
     return st.ctx;
   };
 
+  const cancelReflection = () => {
+    s.current.reflectionRequest?.abort();
+    s.current.reflectionRequest = null;
+    s.current.reflection = null;
+    setAgentState({ status: 'off' });
+  };
+
+  const reflectInBackground = () => {
+    const st = s.current;
+    const turn = st.journey.evolution.turns;
+    if (!st.settings.agentReflection || st.settings.style !== 'evolve' || st.reflectionRequest || turn % 4 !== 2) return;
+    const controller = new AbortController();
+    st.reflectionRequest = controller;
+    const session = st.session;
+    const started = performance.now();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    setAgentState({ status: 'thinking' });
+    // No await in the musical response path. A late proposal is optional and expires.
+    void fetch('/api/companion/reflect', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify(reflectionContext(st.journey.evolution, st.settings.ragaId)),
+    }).then(async (result) => {
+      if (!result.ok) throw new Error('Agent unavailable');
+      const proposal = parseReflection(await result.json());
+      if (!proposal || proposal.basedOnTurn !== turn) throw new Error('Invalid reflection');
+      if (session !== st.session || st.reflectionRequest !== controller || !st.settings.agentReflection) return;
+      const ms = performance.now() - started;
+      if (st.journey.evolution.turns - turn < 3) st.reflection = proposal;
+      setAgentState({ status: 'ready', ms });
+      trace(telemetry.current, 'response', 'Background reflection received', `${ms.toFixed(0)} ms · proposed ${proposal.action}; checked against current phrase and local preferences before use.`);
+    }).catch(() => {
+      if (session === st.session && st.reflectionRequest === controller) {
+        setAgentState({ status: 'unavailable' });
+        trace(telemetry.current, 'response', 'Local dialogue continues', 'Agent reflection unavailable or timed out; audio did not wait.');
+      }
+    }).finally(() => {
+      window.clearTimeout(timeout);
+      if (st.reflectionRequest === controller) st.reflectionRequest = null;
+    });
+  };
+
   const respond = (notes: Note[], rec: Recording | null) => {
+    const responseStarted = performance.now();
     const st = s.current;
     const chosen = ragaById(st.settings.ragaId);
 
     st.phrases++;
     let story: string | null = null;
-    if (!chosen && st.settings.style !== 'learn') {
+    if (!chosen && st.settings.style !== 'learn' && st.settings.style !== 'evolve') {
       st.hist = addToHistogram(st.hist, notes);
       const m = matchRaga(st.hist);
       const returning = m?.raga.id === st.journey.lastRaga; // a raga we shared before comes back sooner
@@ -205,7 +275,15 @@ export function useCompanion() {
 
     let raga = chosen ?? st.emerged;
     let res: Response;
-    if (st.settings.style === 'learn') {
+    if (st.settings.style === 'evolve') {
+      const turn = evolveTurn(notes, j.evolution, chosen, Math.random, st.reflection);
+      st.reflection = null;
+      j.evolution = turn.memory;
+      setEvolution(turn.memory);
+      setDecision(turn.decision);
+      raga = chosen;
+      res = turn.response;
+    } else if (st.settings.style === 'learn') {
       const turn = practiceTurn(notes, { memory: j.practice, selected: st.settings.ragaId, offer: st.offer, turns: st.practiceTurns, unheard });
       j.practice = turn.memory;
       st.practiceTurns = turn.turns;
@@ -215,6 +293,7 @@ export function useCompanion() {
     } else {
       res = composeResponse(notes, { raga, exchange: st.exchange, unheard, preference: st.settings.style });
     }
+    telemetry.current.processingMs.response = performance.now() - responseStarted;
     st.exchange++;
     st.offer = res.offer;
     Object.assign(j, { exchanges: j.exchanges + 1, lastRaga: raga?.id ?? j.lastRaga });
@@ -222,8 +301,10 @@ export function useCompanion() {
     setPlayed(notes);
     setWhisper(story ?? res.whisper);
     st.lastReply = { res, notes, rec };
+    trace(telemetry.current, 'response', `Response selected · ${res.move}`, `${st.settings.style} · ${res.notes.length} notes${raga ? ` · ${raga.name}` : ''}. Local musical rules and practice memory.`);
     setCanReplay(true);
     soundReply(res, notes, rec);
+    reflectInBackground();
   };
 
   const soundReply = (res: Response, notes: Note[], rec: Recording | null, speed = 1) => {
@@ -239,6 +320,7 @@ export function useCompanion() {
     st.recent = [];
 
     // Leading notes that came from the player can be sung back in the player's own sound.
+    const renderStarted = performance.now();
     let own = 0;
     if (speed === 1 && st.settings.ownVoice && rec && OWN_MOVES.has(res.move)) {
       while (own < res.notes.length && res.notes[own].at !== undefined) own++;
@@ -269,6 +351,13 @@ export function useCompanion() {
     stops.push(v.stop);
     starts.push(...v.starts);
     const end = synth.length ? v.end : t;
+    telemetry.current.processingMs.voice = performance.now() - renderStarted;
+    Object.assign(telemetry.current, {
+      move: res.move, voice: own ? (synth.length ? 'hybrid' : 'recording') : 'synthesis',
+      ownNotes: own, synthNotes: synth.length, starts, replyStart: starts[0] ?? t,
+      replyEnd: end, muteUntil: end + TAIL, hz: null, clarity: null, cents: null, gate: 'reply',
+    });
+    trace(telemetry.current, 'voice', own ? 'Rendering your recorded sound' : 'Rendering the synthesized flute', `${own} recorded + ${synth.length} synthesized notes${speed !== 1 ? ` · ${speed}× speed` : ''}; scheduled on the AudioContext clock.`);
     st.stopVoice = () => stops.forEach((f) => f());
 
     // Light up each swara of the reply as it sounds.
@@ -286,14 +375,28 @@ export function useCompanion() {
   const answerBeat = (hits: Hit[]) => {
     const st = s.current;
     const ctx = st.ctx!;
+    const phraseStarted = performance.now();
     const b = toBeat(hits);
+    telemetry.current.processingMs.phrase = performance.now() - phraseStarted;
     if (!b) {
       setWhisper('A few more strokes — give me a little pattern to hold.');
       return go('listening');
     }
+    const responseStarted = performance.now();
     const res = respondBeat(b, st.beatExchange++);
+    telemetry.current.processingMs.response = performance.now() - responseStarted;
+    trace(telemetry.current, 'phrase', 'Rhythm grid inferred', `${hits.length} strokes became a ${b.slots.length}-slot cycle.`);
+    const renderStarted = performance.now();
     const v = playBeat(ctx, st.out!, res.slots, b.step, st.settings.saHz, nextSam(b, ctx.currentTime + 0.1));
+    telemetry.current.processingMs.voice = performance.now() - renderStarted;
     st.stopVoice = v.stop;
+    Object.assign(telemetry.current, {
+      move: res.whisper, voice: 'percussion', ownNotes: 0, synthNotes: res.slots.filter(Boolean).length,
+      starts: v.starts, replyStart: v.starts[0] ?? ctx.currentTime,
+      replyEnd: v.end, muteUntil: v.end + TAIL, hz: null, clarity: null, cents: null, gate: 'reply',
+      noteCount: hits.length,
+    });
+    trace(telemetry.current, 'response', 'Beat response scheduled', `${b.slots.length} slots; ${Math.round(b.step * 1000)} ms grid; aligned to your next sam.`);
     setBeat({ heard: b.slots, reply: res.slots });
     setWhisper(res.whisper);
     v.starts.forEach((at, i) => res.slots[i] && later(() => setReplyIdx(i), (at - ctx.currentTime) * 1000));
@@ -310,7 +413,9 @@ export function useCompanion() {
   const onBeatWindow = (buf: Float32Array, tEnd: number, lvl: number) => {
     const st = s.current;
     if (++st.tick % 2 === 0) setLevel(Math.min(1, lvl * 6));
+    const started = performance.now();
     const hits = detectOnsets(st.onsets, buf, tEnd, st.ctx!.sampleRate);
+    telemetry.current.processingMs.analysis = performance.now() - started;
     if (hits.length) {
       st.heardAt = tEnd;
       if (st.phase === 'listening') go('playing');
@@ -320,6 +425,7 @@ export function useCompanion() {
     if (st.phase !== 'playing' || !h.length) return;
     const longest = Math.max(0, ...h.slice(1).map((x, i) => x.t - h[i].t));
     const wait = Math.min(BEAT_WAIT[1], Math.max(BEAT_WAIT[0], 2 * longest));
+    Object.assign(telemetry.current, { phraseSeconds: tEnd - h[0].t, phraseFrames: h.length, silenceSeconds: tEnd - h[h.length - 1].t, silenceTarget: wait });
     if (tEnd - h[h.length - 1].t < wait && tEnd - h[0].t < MAX_BEAT) return;
     st.hits = [];
     answerBeat(h);
@@ -332,8 +438,20 @@ export function useCompanion() {
     if (!ctx || st.phase === 'idle' || st.phase === 'starting') return;
 
     const lvl = rms(buf);
-    const on = Math.max(0.012, st.floor * 3);
-    const off = on * 0.6;
+    const T = st.tuning;
+    const on = Math.max(T.gate.floorMin, st.floor * T.gate.onTimesFloor);
+    const off = on * T.gate.offRatio;
+
+    const meter = telemetry.current;
+    meter.input = buf;
+    meter.windows++;
+    meter.db = 20 * Math.log10(Math.max(lvl, 1e-6));
+    meter.thresholdDb = 20 * Math.log10(on);
+    meter.muteUntil = st.muteUntil;
+    meter.gate = now < st.muteUntil ? 'reply' : st.awaitQuiet ? 'settling' : 'open';
+    meter.hz = null;
+    meter.clarity = null;
+    meter.cents = null;
 
     if (now < st.muteUntil) return; // the companion must not hear itself
     if (st.phase === 'responding') {
@@ -343,7 +461,10 @@ export function useCompanion() {
       st.stopVoice = null;
       go('listening');
     }
-    if (st.settings.mode === 'beat') return onBeatWindow(buf, now + st.hopSec, lvl);
+    if (st.settings.mode === 'beat') {
+      onBeatWindow(buf, now + st.hopSec, lvl);
+      return;
+    }
     if (st.awaitQuiet) {
       if (lvl > off) return;
       st.awaitQuiet = false;
@@ -353,14 +474,16 @@ export function useCompanion() {
     if (st.phase !== 'playing' && st.chunks.length > PREROLL) st.chunks.shift();
 
     const inPhrase = st.phase === 'playing' || st.phase === 'tuning';
-    const p = lvl > off ? yin(buf, ctx.sampleRate) : null;
-    // Airy tone is still a note: accept clarity ≥ 0.6 (breath-expression-analysis skill).
-    const raw = p && p.clarity > 0.6 ? hzToCents(p.hz, st.settings.saHz) : null;
-    const cents = raw !== null && raw >= FLUTE_LOW ? raw : null; // drone and hum are not the flute
+    const started = performance.now();
+    // Gate → YIN → voicing (airy tone still counts; below mandra Pa is drone/hum). Same code as replay().
+    const { p, cents, db, air } = analyseWindow(buf, ctx.sampleRate, st.settings.saHz, st.floor, T);
+    // Retain the last actual measurement while silence or the reply gate skips YIN.
+    if (lvl > off) meter.processingMs.analysis = performance.now() - started;
     const loud = lvl > on && cents !== null;
     if (!inPhrase && lvl <= on) st.floor = st.floor * 0.98 + lvl * 0.02;
-    const db = 20 * Math.log10(Math.max(lvl, 1e-6));
-    const air = p ? 1 - p.clarity : 1;
+    Object.assign(meter, { hz: p?.hz ?? null, clarity: p?.clarity ?? null, cents, silenceTarget: T.phrase.silenceToEnd });
+    meter.history.push({ at: now, cents, db });
+    if (meter.history.length > 280) meter.history.shift();
     if (loud) st.heardAt = now;
 
     // Show a swara only once 3 frames agree — transitions between notes would flash false swaras.
@@ -373,7 +496,7 @@ export function useCompanion() {
 
     if (st.phase === 'tuning') {
       // Tune on the raw pitch: the old Sa may be wrong by an octave, so no flute-range filter here.
-      if (!(p && p.clarity > 0.6 && lvl > on)) {
+      if (!(p && p.clarity > T.voicing.clarity && lvl > on)) {
         if (now - st.tuneLastAt > 0.2) { st.tuneHz = []; setTuneProgress(0); }
         return;
       }
@@ -403,6 +526,7 @@ export function useCompanion() {
       go('playing');
       st.frames = [];
       st.phraseStart = now;
+      Object.assign(meter, { phraseSeconds: 0, phraseFrames: 0, silenceSeconds: 0 });
     }
     if (st.phase !== 'playing') return;
 
@@ -410,15 +534,24 @@ export function useCompanion() {
     st.frames.push({ t: now, cents: sounding ? cents : null, db, air });
     if (!sounding) st.silenceStart ??= now;
     else st.silenceStart = null;
+    Object.assign(meter, {
+      phraseSeconds: now - st.phraseStart, phraseFrames: st.frames.length,
+      silenceSeconds: st.silenceStart === null ? 0 : now - st.silenceStart,
+    });
 
-    const quietLongEnough = st.silenceStart !== null && now - st.silenceStart > SILENCE_TO_END;
-    if (quietLongEnough || now - st.phraseStart > MAX_PHRASE) {
+    const quietLongEnough = st.silenceStart !== null && now - st.silenceStart > T.phrase.silenceToEnd;
+    if (quietLongEnough || now - st.phraseStart > T.phrase.maxPhrase) {
       st.silenceStart = null;
+      const phraseStarted = performance.now();
       const phrasePeak = Math.max(...st.frames.map((f) => f.db));
+      const capture: Capture = { chunks: st.chunks, sampleRate: ctx.sampleRate, saHz: st.settings.saHz, floor: st.floor, peakBefore: st.peakDb, exchange: st.exchange };
       st.peakDb = Math.max(st.peakDb - 1, phrasePeak); // slowly forgets, so a quieter room re-scales
-      const notes = segmentNotes(st.frames, st.peakDb);
-      setLastPhrase({ frames: st.frames, refDb: st.peakDb, notes, saHz: st.settings.saHz });
+      const notes = segmentNotes(st.frames, st.peakDb, T.segment);
       const rec = toRecording(ctx, st.chunks);
+      meter.processingMs.phrase = performance.now() - phraseStarted;
+      meter.noteCount = notes.length;
+      trace(meter, 'phrase', `${notes.length} notes segmented`, `${st.frames.length} frames · ${quietLongEnough ? 'breath pause' : `${T.phrase.maxPhrase}-second limit`} ended the phrase. Pitch, timing and breath become note objects.`);
+      setLastPhrase({ frames: st.frames, refDb: st.peakDb, notes, saHz: st.settings.saHz, capture, tuning: cloneTuning(T) });
       st.chunks = [];
       if (notes.reduce((a, n) => a + n.dur, 0) < 0.25) return go('listening'); // a breath, not a phrase
       respond(notes, rec);
@@ -472,9 +605,13 @@ export function useCompanion() {
       sink.gain.value = 0; // keeps the worklet pulled by the graph without sounding the mic
       Object.assign(st, { source, capture, sink });
       source.connect(capture).connect(sink).connect(ctx.destination);
+      Object.assign(telemetry.current, { connected: true, windows: 0, history: [], phraseFrames: 0, phraseSeconds: 0, silenceSeconds: 0, noteCount: 0, voice: null, move: null });
+      trace(telemetry.current, 'capture', 'AudioWorklet connected', `${ctx.sampleRate} Hz · 2048-sample windows · 1024-sample hop. Browser audio processing requested off.`);
       capture.port.onmessage = (e) => onWindow(e.data.win, e.data.t - st.hopSec);
       st.journey = loadJourney();
       setPractice(st.journey.practice);
+      setEvolution(st.journey.evolution);
+      setDecision(null);
       const back = st.journey.exchanges > 0;
       Object.assign(st, {
         stream, source, capture, sink, practiceTurns: 0, hopSec: 1024 / ctx.sampleRate, offer: null,
@@ -498,7 +635,7 @@ export function useCompanion() {
           setDroneOn(false);
           st.muteUntil = ctx.currentTime + 3.3; // drone fade/disconnect plus reverb tail
         }
-        setWhisper('Before we play — give me your Sa. Play it and hold it, long and easy.');
+        setWhisper(st.settings.style === 'evolve' ? 'Start with a comfortable home note. Hold it gently so I can find your flute’s centre.' : 'Before we play — give me your Sa. Play it and hold it, long and easy.');
         go('tuning');
       }
     } catch (err) {
@@ -517,6 +654,11 @@ export function useCompanion() {
 
   const rest = useCallback(() => {
     const st = s.current;
+    clearPhraseTelemetry(telemetry.current);
+    st.reflectionRequest?.abort();
+    st.reflectionRequest = null;
+    st.reflection = null;
+    setAgentState({ status: 'off' });
     st.session++;
     st.timers.forEach((id) => window.clearTimeout(id));
     st.stopVoice?.();
@@ -540,11 +682,20 @@ export function useCompanion() {
     setBeat({ heard: [], reply: [] });
     setCanReplay(false);
     setTuneProgress(0);
+    Object.assign(telemetry.current, {
+      connected: false, input: new Float32Array(2048), hz: null, clarity: null, cents: null,
+      db: -120, gate: 'off', phraseFrames: 0, phraseSeconds: 0, silenceSeconds: 0,
+      replyStart: 0, replyEnd: 0, muteUntil: 0, starts: [], history: [],
+      noteCount: 0, move: null, voice: null, ownNotes: 0, synthNotes: 0,
+    });
     go('idle');
   }, []);
 
   const tuneSa = useCallback(() => {
     if (s.current.phase !== 'listening' || s.current.settings.mode !== 'flute') return;
+    cancelReflection();
+    setDecision(null);
+    clearPhraseTelemetry(telemetry.current);
     if (s.current.stopDrone) {
       s.current.stopDrone();
       s.current.muteUntil = s.current.ctx!.currentTime + 3.3;
@@ -608,6 +759,7 @@ export function useCompanion() {
     () => () => {
       const st = s.current;
       st.session++;
+      st.reflectionRequest?.abort();
       st.wakeLock?.release().catch(() => {});
       st.stopVoice?.();
       st.sink?.disconnect();
@@ -623,6 +775,9 @@ export function useCompanion() {
 
   const chooseRaga = (ragaId: string) => {
     if (s.current.phase !== 'idle' && s.current.phase !== 'listening') return;
+    clearPhraseTelemetry(telemetry.current);
+    cancelReflection();
+    setDecision(null);
     Object.assign(s.current, { emerged: null, offer: null, practiceTurns: 2, hist: Array(12).fill(0), phrases: 0, lastReply: null });
     setCanReplay(false);
     setPlayed([]);
@@ -635,10 +790,13 @@ export function useCompanion() {
   const setMode = (mode: Settings['mode']) => {
     const st = s.current;
     if (st.phase === 'starting') return;
+    cancelReflection();
+    setDecision(null);
     st.timers.forEach((id) => window.clearTimeout(id));
     st.stopVoice?.();
     Object.assign(st, { timers: [], stopVoice: null, hits: [], frames: [], chunks: [], recent: [], offer: null, lastReply: null, silenceStart: null, onsets: createOnsets(), muteUntil: st.ctx ? st.ctx.currentTime + TAIL + 0.15 : 0, awaitQuiet: false });
     st.settings = { ...st.settings, mode }; // onWindow may run before React re-renders
+    clearPhraseTelemetry(telemetry.current);
     setSettings((p) => ({ ...p, mode }));
     setReplyIdx(null);
     setLiveSemi(null);
@@ -653,6 +811,30 @@ export function useCompanion() {
   };
 
   return {
+    telemetry,
+    evolution, decision, agentState,
+    canReact: settings.style === 'evolve' && !!decision && canReplay && !!evolution.last && !evolution.last.reaction && phase === 'listening',
+    react: (reaction: Reaction) => {
+      const st = s.current;
+      if (st.phase !== 'listening' || st.settings.style !== 'evolve' || !st.lastReply || !st.journey.evolution.last) return;
+      const next = reactToEvolution(st.journey.evolution, st.journey.evolution.last.turn, reaction);
+      if (next === st.journey.evolution) return;
+      st.journey.evolution = next;
+      setEvolution(next);
+      saveJourney(st.journey);
+      // A proposal made before this explicit reaction must not override it.
+      cancelReflection();
+      setWhisper(reaction === 'more' ? 'I’ll remember this idea and lean toward replies like it.' : 'I’ll give that gesture less room. Let’s find another direction.');
+    },
+    setAgentReflection: (enabled: boolean) => {
+      cancelReflection();
+      s.current.settings = { ...s.current.settings, agentReflection: enabled };
+      setSettings(s.current.settings);
+    },
+    setShowNotes: (showNotes: boolean) => setSettings((p) => ({ ...p, showNotes })),
+    /** Ultra engineering: the tuning the live engine uses now (session-only). */
+    tuning: () => s.current.tuning,
+    applyTuning: (t: Tuning) => { s.current.tuning = cloneTuning(t); },
     beat, setMode,
     phase, level, liveSemi, played, reply, replyIdx, whisper, error, settings, droneOn,
     raga: settings.mode === 'beat' ? null : settings.style === 'learn' ? practiceFocus(practice, settings.ragaId).raga : ragaById(settings.ragaId) ?? emerged,
@@ -668,8 +850,11 @@ export function useCompanion() {
     lead: () => {
       const st = s.current;
       if (st.phase !== 'listening' || st.settings.mode !== 'flute' || st.settings.style !== 'learn') return;
+      const responseStarted = performance.now();
       const turn = practiceTurn([], { memory: st.journey.practice, selected: st.settings.ragaId, offer: st.offer, turns: st.practiceTurns, leadNow: true });
+      telemetry.current.processingMs.response = performance.now() - responseStarted;
       if (!turn.response.notes.length) return;
+      trace(telemetry.current, 'response', 'Practice phrase selected', `${turn.response.notes.length} notes from the remembered practice path.`);
       st.journey.practice = turn.memory;
       st.practiceTurns = turn.turns;
       st.offer = turn.response.offer;
@@ -683,30 +868,41 @@ export function useCompanion() {
     setStyle: (style: PracticeStyle) => {
       const st = s.current;
       if (st.phase !== 'idle' && st.phase !== 'listening') return;
+      clearPhraseTelemetry(telemetry.current);
+      cancelReflection();
+      setDecision(null);
       Object.assign(st, { offer: null, practiceTurns: 0, lastReply: null });
+      st.journey.evolution.last = null;
+      if (style === 'evolve') { st.emerged = null; setEmerged(null); }
       setCanReplay(false);
       setReply([]);
       st.settings = { ...st.settings, style };
       setSettings(st.settings);
-      setWhisper(style === 'learn' ? 'We’ll trade your phrases and discover new notes together.' : style === 'echo' ? 'I’ll echo your phrase as you play it.' : 'I’ll keep your phrase and change a little turn.');
+      setWhisper(style === 'evolve' ? 'Bring an idea. We’ll reflect it, change a little, and find what we enjoy.' : style === 'learn' ? 'We’ll trade your phrases and discover new notes together.' : style === 'echo' ? 'I’ll echo your phrase as you play it.' : 'I’ll keep your phrase and change a little turn.');
     },
     begin, rest, tuneSa, toggleDrone, chooseRaga,
     tuneProgress, lastPhrase,
     setOwnVoice: (ownVoice: boolean) => setSettings((p) => ({ ...p, ownVoice })),
     forget: () => {
       if (s.current.phase !== 'idle' && s.current.phase !== 'listening') return;
+      clearPhraseTelemetry(telemetry.current);
       setCanReplay(false);
       setPlayed([]);
       setReply([]);
       setEmerged(null);
+      cancelReflection();
+      setDecision(null);
+      setEvolution(freshEvolution());
       saveJourney(FRESH);
       setPractice(freshPractice());
-      Object.assign(s.current, { journey: { ...FRESH, heard: { ...FRESH.heard }, practice: freshPractice() }, exchange: 0, offer: null, practiceTurns: 0, emerged: null, lastReply: null, hist: Array(12).fill(0), phrases: 0 });
+      Object.assign(s.current, { journey: { ...FRESH, heard: { ...FRESH.heard }, practice: freshPractice(), evolution: freshEvolution() }, exchange: 0, offer: null, practiceTurns: 0, emerged: null, lastReply: null, hist: Array(12).fill(0), phrases: 0 });
       setWhisper("I've let go of our history. We begin again, fresh.");
     },
     // A new key is only a guess at Sa (and its octave) — ask to hear it again.
     setSa: (saHz: number) => {
       if (s.current.phase !== 'idle' && s.current.phase !== 'listening') return;
+      cancelReflection();
+      setDecision(null);
       s.current.settings = { ...s.current.settings, saHz, tuned: false };
       setSettings(s.current.settings);
       if (s.current.phase === 'listening') tuneSa();

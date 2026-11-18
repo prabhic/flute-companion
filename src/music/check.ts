@@ -1,5 +1,6 @@
 // Self-check for the pure music + DSP core. Run: npm run check
 import assert from 'node:assert/strict';
+import './evolution.check.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { caughtPhrase, freshPractice, practiceFocus, practiceTurn, restorePractice } from './practice.ts';
 import { yin } from '../audio/pitch.ts';
@@ -9,6 +10,7 @@ import { composeResponse } from './companion.ts';
 import { semiToHz, swara, pc } from './swara.ts';
 import { bol, nextSam, respondBeat, toBeat, type Hit } from './rhythm.ts';
 import { createOnsets, detectOnsets } from '../audio/onset.ts';
+import { cloneTuning, diffNotes, replay, TUNING_DEFAULTS, windowAt, type Capture } from '../audio/pipeline.ts';
 
 const seeded = (s = 7) => {
   const next = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -261,6 +263,33 @@ assert.equal(semiToHz(12, 300), 600);
   assert.equal(restarted.raga.id, 'durga', 'new raga survives a restart');
   assert.deepEqual(restorePractice({ ragaId: 'missing', progress: { bhupali: { step: -1, caught: 99 } } }), freshPractice());
   assert.deepEqual(restorePractice(null), freshPractice());
+}
+
+// Replay (Ultra engineering view): hops → windows → gate → YIN → frames → notes, with any Tuning.
+{
+  const sa = 330, hop = 1024, seg = [[0, 0.6], [2, 0.6], [4, 0.6], [null, 1.2]] as const;
+  const signal: number[] = [];
+  let phase = 0;
+  for (const [semi, dur] of seg) for (let i = 0; i < dur * sr; i++) {
+    const f = semi === null ? 0 : sa * 2 ** (semi / 12);
+    phase += (2 * Math.PI * f) / sr;
+    signal.push(semi === null ? 0.0005 * (rng() - 0.5) : 0.3 * Math.sin(phase) + 0.08 * Math.sin(2 * phase));
+  }
+  const chunks = [];
+  for (let i = 0; i + hop <= signal.length; i += hop) chunks.push({ t: i / sr, data: Float32Array.from(signal.slice(i, i + hop)) });
+  const cap: Capture = { chunks, sampleRate: sr, saHz: sa, floor: 0.002, peakBefore: -Infinity, exchange: 0 };
+  assert.deepEqual([...windowAt(cap, 5)!], signal.slice(4 * hop, 6 * hop).map((x) => Math.fround(x)), 'window = previous hop + this hop');
+  const base = replay(cap, TUNING_DEFAULTS);
+  assert.deepEqual(base.notes.map((n) => n.semi), [0, 2, 4], 'replay hears Sa Re Ga');
+  assert.equal(base.endReason, 'silence');
+  assert.equal(base.windows.at(-1)!.fate, 'quiet');
+  assert.ok(base.windows.filter((w) => w.fate === 'voiced').length > 70, 'Sa Re Ga windows are voiced');
+  assert.equal(base.ranking[0].score, matchRaga(base.hist)!.score, 'ranking agrees with matchRaga');
+  assert.deepEqual(diffNotes(base.notes, replay(cap, cloneTuning(TUNING_DEFAULTS)).notes), [], 'replay is deterministic');
+  const deaf = cloneTuning(TUNING_DEFAULTS);
+  deaf.yin.minHz = 360; // Sa (330 Hz) is now below YIN's search range
+  assert.notEqual(replay(cap, deaf).notes[0]?.semi, 0, 'a tuning change reaches the notes');
+  assert.ok(diffNotes(base.notes, replay(cap, deaf).notes).length > 0);
 }
 
 console.log('✓ music + DSP core checks passed');

@@ -53,20 +53,19 @@ export const RAGAS: Raga[] = [
 
 export const ragaById = (id: string) => RAGAS.find((r) => r.id === id) ?? null;
 
-/** Duration-weighted pitch-class histogram → best raga + score in [0,1]. */
-export function matchRaga(hist: number[]): { raga: Raga; score: number } | null {
+/** Duration-weighted pitch-class histogram → every raga scored in [0,1], best first. */
+export function rankRagas(hist: number[]): { raga: Raga; score: number }[] {
   const total = hist.reduce((a, b) => a + b, 0);
-  if (total <= 0) return null;
+  if (total <= 0) return [];
   const played = hist.map((d) => d / total > 0.03); // ignore passing slips
-  let best: { raga: Raga; score: number } | null = null;
-  for (const raga of RAGAS) {
+  return RAGAS.map((raga) => {
     const inside = raga.notes.reduce((s, n) => s + hist[n], 0) / total;
     const coverage = raga.notes.filter((n) => played[n]).length / raga.notes.length;
-    const score = inside * (0.6 + 0.4 * coverage);
-    if (!best || score > best.score) best = { raga, score };
-  }
-  return best;
+    return { raga, score: inside * (0.6 + 0.4 * coverage) };
+  }).sort((a, b) => b.score - a.score); // stable: ties keep RAGAS order, as before
 }
+
+export const matchRaga = (hist: number[]) => rankRagas(hist)[0] ?? null;
 
 export function addToHistogram(hist: number[], notes: { semi: number; dur: number }[], decay = 0.85) {
   const next = hist.map((v) => v * decay);

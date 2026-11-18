@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Drum, Headphones, Settings2, Waves } from 'lucide-react';
+import { AudioLines, CircuitBoard, Drum, Headphones, Microscope, Settings2, Waves } from 'lucide-react';
+import { EvolutionControls } from '@/components/EvolutionControls';
+import { Engineering } from '@/components/Engineering';
+import { UltraEngineering } from '@/components/UltraEngineering';
 import { HeardPanel } from '@/components/HeardPanel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -25,7 +28,7 @@ const STATUS: Record<string, string> = {
   listening: 'Your turn',
   playing: "I'm listening",
   responding: 'Listen…',
-  tuning: 'Hold your Sa',
+  tuning: 'Hold a home note',
 };
 
 // Breath shown, never measured: size/weight = strength, ˈ = accent, hairpin = swell/fade,
@@ -94,13 +97,47 @@ function BeatRibbon({ slots, active, tone }: { slots: Slot[]; active?: number | 
   );
 }
 
+/** A symbolic phrase shape, so the default dialogue can be followed without note names. */
+function PhraseShape({ notes, active, tone }: { notes: Note[]; active?: number | null; tone: 'you' | 'me' }) {
+  if (!notes.length) return null;
+  const total = notes.reduce((sum, n) => sum + n.dur + (n.restAfter ?? 0), 0);
+  let at = 0;
+  const low = Math.min(...notes.map((n) => n.semi)) - 2;
+  const high = Math.max(...notes.map((n) => n.semi)) + 2;
+  return <svg role="img" aria-label={tone === 'you' ? 'Your phrase shape' : 'Companion phrase shape'} viewBox="0 0 360 45" className={cn('w-full max-w-sm h-12', tone === 'you' ? 'text-saffron' : 'text-moon')}>
+    {notes.map((n, i) => {
+      const x = 4 + at / total * 352;
+      at += n.dur + (n.restAfter ?? 0);
+      const y = 38 - (n.semi - low) / (high - low) * 30;
+      return <line key={i} x1={x} x2={x + Math.max(1, n.dur / total * 352 - 3)} y1={y} y2={y} stroke="currentColor" strokeWidth={2 + (n.dyn ?? 0.5) * 4} strokeLinecap="round" opacity={active === i ? 1 : 0.55} />;
+    })}
+  </svg>;
+}
+
 export function Companion() {
   const c = useCompanion();
+  type View = 'companion' | 'engineering' | 'ultra';
+  const [view, setViewState] = useState<View>(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('ultra')) return 'ultra';
+    if (query.has('engineering')) return 'engineering';
+    try { const v = localStorage.getItem('echo-flute-flow:view'); return v === 'engineering' || v === 'ultra' ? v : 'companion'; } catch { return 'companion'; }
+  });
+  const engineering = view !== 'companion';
+  const setView = (value: View) => {
+    setViewState(value);
+    try { localStorage.setItem('echo-flute-flow:view', value); } catch { /* private mode */ }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('engineering');
+    url.searchParams.delete('ultra');
+    if (value !== 'companion') url.searchParams.set(value, '');
+    window.history.replaceState(null, '', url);
+  };
   // Hidden developer view: ?heard in the URL, or press H.
   const [heard, setHeard] = useState(() => new URLSearchParams(window.location.search).has('heard'));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'h' && !(e.target instanceof HTMLInputElement)) setHeard((v) => !v);
+      if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLElement && (e.target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)))) setHeard((v) => !v);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -111,14 +148,174 @@ export function Companion() {
   // While tuning, the old Sa is untrusted — don't name swaras against it.
   const beatMode = c.settings.mode === 'beat';
   const semi = c.phase === 'tuning' || beatMode ? null : replying ? (c.replyIdx !== null ? c.reply[c.replyIdx]?.semi : null) : c.liveSemi;
-  const label = semi === null || semi === undefined ? null : swara(semi);
+  const label = semi === null || semi === undefined || (c.settings.style === 'evolve' && !c.settings.showNotes) ? null : swara(semi);
   const key = nearestKey(c.settings.saHz);
 
+  const controls = (
+    <div className={engineering ? 'eng-footer' : 'flex items-center gap-3'}>
+      <Button
+        size="lg"
+        onClick={running ? c.rest : c.begin}
+        className={cn(
+          'rounded-full px-10 h-14 text-lg font-display',
+          running ? 'bg-muted text-foreground hover:bg-muted/80' : 'bg-saffron text-ink hover:bg-saffron/90',
+        )}
+      >
+        {c.phase === 'starting' ? 'Cancel' : running ? 'Rest' : 'Begin'}
+      </Button>
+
+      <Button
+        size="icon"
+        variant="ghost"
+        onClick={c.toggleDrone}
+        disabled={c.phase === 'starting' || c.phase === 'tuning'}
+        aria-pressed={c.droneOn}
+        aria-label={c.droneOn ? 'Stop tanpura drone' : 'Play tanpura drone'}
+        title="Tanpura drone (headphones recommended)"
+        className={cn('rounded-full h-12 w-12', c.droneOn && 'text-moon bg-moon/10')}
+      >
+        <Waves className="w-5 h-5" />
+      </Button>
+
+      <Button
+        size="icon"
+        variant="ghost"
+        disabled={c.phase === 'starting'}
+        onClick={() => c.setMode(beatMode ? 'flute' : 'beat')}
+        aria-pressed={beatMode}
+        aria-label={beatMode ? 'Back to flute' : 'Play beats with me'}
+        title="Beats — on a tabla, a table, anything"
+        className={cn('rounded-full h-12 w-12', beatMode && 'text-moon bg-moon/10')}
+      >
+        <Drum className="w-5 h-5" />
+      </Button>
+
+      <Sheet>
+        <SheetTrigger asChild>
+          <Button size="icon" variant="ghost" aria-label="Settings" className="rounded-full h-12 w-12">
+            <Settings2 className="w-5 h-5" />
+          </Button>
+        </SheetTrigger>
+        <SheetContent className="overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle className="font-display text-2xl">Your bansuri</SheetTitle>
+            <SheetDescription>Everything I play is tuned to your Sa.</SheetDescription>
+          </SheetHeader>
+
+          <div className="mt-6 space-y-8">
+            <div className="space-y-3">
+              <label className="text-sm text-muted-foreground" htmlFor="key">Bansuri key</label>
+              <select
+                id="key"
+                disabled={!canConfigure}
+                value={key.key}
+                onChange={(e) => c.setSa(BANSURI_KEYS.find((k) => k.key === e.target.value)!.saHz)}
+                className="w-full rounded-lg bg-input border border-border px-3 py-2"
+              >
+                {BANSURI_KEYS.map((k) => (
+                  <option key={k.key} value={k.key}>{k.key} bansuri</option>
+                ))}
+              </select>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={c.tuneSa}
+                disabled={c.phase !== 'listening' || beatMode}
+              >
+                Tune my Sa
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {c.phase === 'listening'
+                  ? 'Tap, then play and hold your Sa.'
+                  : running
+                    ? 'Ready when it is your turn.'
+                    : c.settings.tuned
+                      ? 'Your Sa is tuned. Retune any time after Begin.'
+                      : 'When you Begin, I will ask for your Sa first.'}
+              </p>
+            </div>
+
+            <label className="flex items-start justify-between gap-4 cursor-pointer">
+              <span>
+                <span className="block">Echo in your own sound</span>
+                <span className="block text-xs text-muted-foreground">
+                  I replay your breath and tone, shifting notes only for a variation. Off: I answer on my own flute.
+                </span>
+              </span>
+              <Switch checked={c.settings.ownVoice} onCheckedChange={c.setOwnVoice} />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 cursor-pointer">
+              <span><span className="block">Show note names</span><span className="block text-xs text-muted-foreground">Optional sargam labels while we evolve. Sound and shape are enough to begin.</span></span>
+              <Switch checked={c.settings.showNotes} onCheckedChange={c.setShowNotes} />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 cursor-pointer">
+              <span><span className="block">Agent reflection</span><span className="block text-xs text-muted-foreground">Let your configured agent suggest an occasional direction. Requires the local bridge. Sends note patterns and preferences, never microphone audio; the agent may use its cloud provider. Playing continues while it thinks.</span></span>
+              <Switch checked={c.settings.agentReflection} onCheckedChange={c.setAgentReflection} />
+            </label>
+            {c.settings.agentReflection && <p role="status" className="text-xs text-muted-foreground">{c.agentState.status === 'unavailable' ? 'Agent unavailable. Our local musical dialogue continues.' : c.agentState.status === 'thinking' ? 'Reflecting on our recent phrases…' : c.agentState.status === 'ready' ? 'A reflection arrived. I’ll consider it for a coming reply.' : 'Ready to ask after a few shared phrases.'}</p>}
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm text-muted-foreground mb-2">Wander in…</legend>
+              {[{ id: 'follow', name: c.settings.style === 'learn' ? 'Discover together' : c.settings.style === 'evolve' ? 'Free exploration' : 'Follow me', time: c.settings.style === 'learn' ? 'new notes, then new ragas' : c.settings.style === 'evolve' ? 'your patterns, no preset scale' : 'let the raga find us', feel: '' }, ...RAGAS].map((r) => (
+                <label
+                  key={r.id}
+                  className={cn(
+                    'flex items-baseline gap-3 rounded-lg px-3 py-2 cursor-pointer border border-transparent',
+                    c.settings.ragaId === r.id && 'border-moon/40 bg-moon/5',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="raga"
+                    disabled={!canConfigure}
+                    className="accent-[hsl(var(--moon))]"
+                    checked={c.settings.ragaId === r.id}
+                    onChange={() => c.chooseRaga(r.id)}
+                  />
+                  <span className="font-display text-lg">{r.name}</span>
+                  <span className="text-xs text-muted-foreground">{[r.time, r.feel].filter(Boolean).join(' · ')}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                I remember, on this device only, how far our dialogue has come, our last raga, and which breath
+                techniques, recurring patterns and replies you liked we’ve explored — so I can pick up where we left off. Your recordings stay in memory only while we play.
+              </p>
+              <Button variant="ghost" size="sm" className="px-0 text-muted-foreground hover:text-foreground" disabled={!canConfigure} onClick={c.forget}>
+                Forget our history
+              </Button>
+            </div>
+
+            <p className="flex gap-2 text-xs text-muted-foreground">
+              <Headphones className="w-4 h-4 shrink-0" />
+              With headphones I hear only you, and the drone won't confuse my ears.
+            </p>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+
   return (
-    <main className="min-h-[100dvh] flex flex-col items-center justify-between gap-10 px-4 py-6 sm:py-10 overflow-hidden">
-      <header className="w-full max-w-3xl flex items-start justify-between gap-4">
-        <h1 className="font-display text-xl sm:text-2xl text-foreground/90 tracking-wide whitespace-nowrap">Echo Flute Flow</h1>
-        {c.raga && (
+    <main className={engineering ? 'eng-shell' : 'min-h-[100dvh] flex flex-col items-center justify-between gap-10 px-4 py-6 sm:py-10 overflow-hidden'}>
+      <header className={engineering ? 'eng-app-header' : 'w-full max-w-3xl flex flex-wrap items-start justify-between gap-4'}>
+        <div className={engineering ? 'eng-brand' : ''}>
+          {engineering && <span className="eng-brand-mark"><AudioLines size={17} /></span>}
+          <h1 className="font-display text-xl sm:text-2xl text-foreground/90 tracking-wide whitespace-nowrap">Echo Flute Flow</h1>
+        </div>
+        <div className={engineering ? "eng-header-actions" : ""}>
+          <div className="eng-mode-switch" role="group" aria-label="App view">
+            <button onClick={() => setView('companion')} aria-pressed={view === 'companion'}><Headphones size={13} />Companion</button>
+            <button onClick={() => setView('engineering')} aria-pressed={view === 'engineering'}><CircuitBoard size={13} />Engineering</button>
+            <button onClick={() => setView('ultra')} aria-pressed={view === 'ultra'}><Microscope size={13} />Ultra</button>
+          </div>
+          {engineering && controls}
+        </div>
+        {c.raga && !engineering && (
           <p className="text-right text-sm text-moon/80 animate-fade-in max-w-[14rem]">
             <span className="font-display text-lg text-moon">{c.raga.name}</span>
             <br />
@@ -127,12 +324,12 @@ export function Companion() {
         )}
       </header>
 
-      <section className="flex flex-col items-center gap-6 w-full max-w-2xl">
+      {view === 'ultra' ? <UltraEngineering c={c} /> : engineering ? <Engineering c={c} /> : <section className="flex flex-col items-center gap-6 w-full max-w-2xl">
         {!beatMode && (
           <div className="text-center space-y-3 mb-4">
-            <p className="text-sm text-muted-foreground">Your flute friend · play, pause, listen, repeat</p>
+            <p className="text-sm text-muted-foreground">A shared sound · play, reflect, discover</p>
             <div role="group" aria-label="How we play" className="flex flex-wrap justify-center gap-2">
-              {([{ id: 'echo', label: 'Echo me' }, { id: 'vary', label: 'Vary a little' }, { id: 'learn', label: 'Learn together' }] as const).map((style) => (
+              {([{ id: 'evolve', label: 'Evolve together' }, { id: 'echo', label: 'Echo me' }, { id: 'vary', label: 'Vary a little' }, { id: 'learn', label: 'Guided practice' }] as const).map((style) => (
                 <Button key={style.id} size="sm" variant="ghost" disabled={!canConfigure}
                   aria-pressed={c.settings.style === style.id} onClick={() => c.setStyle(style.id)}
                   className={cn('rounded-full', c.settings.style === style.id && 'bg-moon/10 text-moon')}>
@@ -177,7 +374,7 @@ export function Companion() {
           </div>
         </div>
 
-        <div className="space-y-3 min-h-[5rem]">
+        <div className="space-y-3 min-h-[5rem] w-full max-w-sm">
           {beatMode ? (
             <>
               <BeatRibbon slots={c.beat.heard} tone="you" />
@@ -185,14 +382,19 @@ export function Companion() {
             </>
           ) : (
             <>
-              <Ribbon notes={c.played} tone="you" />
-              <Ribbon notes={c.reply} active={replying ? c.replyIdx : null} tone="me" />
+              {c.settings.style === 'evolve' && !c.settings.showNotes ? <>
+                <PhraseShape notes={c.played} tone="you" />
+                <PhraseShape notes={c.reply} active={replying ? c.replyIdx : null} tone="me" />
+              </> : <>
+                <Ribbon notes={c.played} tone="you" />
+                <Ribbon notes={c.reply} active={replying ? c.replyIdx : null} tone="me" />
+              </>}
             </>
           )}
         </div>
 
         <p aria-live="polite" key={c.whisper} className="font-display text-lg sm:text-xl text-foreground/80 text-center min-h-[3.5rem] animate-fade-in px-2">
-          {c.error ?? (c.whisper || (beatMode ? 'Tap a little pattern, then leave room for my answer.' : 'Bring your flute. We’ll find your Sa, then take turns playing.'))}
+          {c.error ?? (c.whisper || (beatMode ? 'Tap a little pattern, then leave room for my answer.' : 'Bring any little idea. We’ll listen, reflect, and see what grows.'))}
         </p>
         {!beatMode && running && c.phase !== 'starting' && (
           <div className="flex flex-wrap justify-center gap-2" aria-label="Listen and repeat">
@@ -201,144 +403,11 @@ export function Companion() {
             <Button variant="ghost" size="sm" disabled={!c.canReplay || c.phase !== 'listening'} onClick={() => c.replay(true)}>Again, slower</Button>
           </div>
         )}
+        <EvolutionControls c={c} />
         {!running && <p className="text-xs text-muted-foreground text-center">We take turns: I listen while you play, then you listen to my reply.</p>}
-      </section>
+      </section>}
 
-      <footer className="flex items-center gap-3">
-        <Button
-          size="lg"
-          onClick={running ? c.rest : c.begin}
-          className={cn(
-            'rounded-full px-10 h-14 text-lg font-display',
-            running ? 'bg-muted text-foreground hover:bg-muted/80' : 'bg-saffron text-ink hover:bg-saffron/90',
-          )}
-        >
-          {c.phase === 'starting' ? 'Cancel' : running ? 'Rest' : 'Begin'}
-        </Button>
-
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={c.toggleDrone}
-          disabled={c.phase === 'starting' || c.phase === 'tuning'}
-          aria-pressed={c.droneOn}
-          aria-label={c.droneOn ? 'Stop tanpura drone' : 'Play tanpura drone'}
-          title="Tanpura drone (headphones recommended)"
-          className={cn('rounded-full h-12 w-12', c.droneOn && 'text-moon bg-moon/10')}
-        >
-          <Waves className="w-5 h-5" />
-        </Button>
-
-        <Button
-          size="icon"
-          variant="ghost"
-          disabled={c.phase === 'starting'}
-          onClick={() => c.setMode(beatMode ? 'flute' : 'beat')}
-          aria-pressed={beatMode}
-          aria-label={beatMode ? 'Back to flute' : 'Play beats with me'}
-          title="Beats — on a tabla, a table, anything"
-          className={cn('rounded-full h-12 w-12', beatMode && 'text-moon bg-moon/10')}
-        >
-          <Drum className="w-5 h-5" />
-        </Button>
-
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button size="icon" variant="ghost" aria-label="Settings" className="rounded-full h-12 w-12">
-              <Settings2 className="w-5 h-5" />
-            </Button>
-          </SheetTrigger>
-          <SheetContent className="overflow-y-auto">
-            <SheetHeader>
-              <SheetTitle className="font-display text-2xl">Your bansuri</SheetTitle>
-              <SheetDescription>Everything I play is tuned to your Sa.</SheetDescription>
-            </SheetHeader>
-
-            <div className="mt-6 space-y-8">
-              <div className="space-y-3">
-                <label className="text-sm text-muted-foreground" htmlFor="key">Bansuri key</label>
-                <select
-                  id="key"
-                  disabled={!canConfigure}
-                  value={key.key}
-                  onChange={(e) => c.setSa(BANSURI_KEYS.find((k) => k.key === e.target.value)!.saHz)}
-                  className="w-full rounded-lg bg-input border border-border px-3 py-2"
-                >
-                  {BANSURI_KEYS.map((k) => (
-                    <option key={k.key} value={k.key}>{k.key} bansuri</option>
-                  ))}
-                </select>
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  onClick={c.tuneSa}
-                  disabled={c.phase !== 'listening' || beatMode}
-                >
-                  Tune my Sa
-                </Button>
-                <p className="text-xs text-muted-foreground">
-                  {c.phase === 'listening'
-                    ? 'Tap, then play and hold your Sa.'
-                    : running
-                      ? 'Ready when it is your turn.'
-                      : c.settings.tuned
-                        ? 'Your Sa is tuned. Retune any time after Begin.'
-                        : 'When you Begin, I will ask for your Sa first.'}
-                </p>
-              </div>
-
-              <label className="flex items-start justify-between gap-4 cursor-pointer">
-                <span>
-                  <span className="block">Echo in your own sound</span>
-                  <span className="block text-xs text-muted-foreground">
-                    I replay your breath and tone, touching only the notes I correct. Off: I answer on my own flute.
-                  </span>
-                </span>
-                <Switch checked={c.settings.ownVoice} onCheckedChange={c.setOwnVoice} />
-              </label>
-
-              <fieldset className="space-y-2">
-                <legend className="text-sm text-muted-foreground mb-2">Wander in…</legend>
-                {[{ id: 'follow', name: c.settings.style === 'learn' ? 'Discover together' : 'Follow me', time: c.settings.style === 'learn' ? 'new notes, then new ragas' : 'let the raga find us', feel: '' }, ...RAGAS].map((r) => (
-                  <label
-                    key={r.id}
-                    className={cn(
-                      'flex items-baseline gap-3 rounded-lg px-3 py-2 cursor-pointer border border-transparent',
-                      c.settings.ragaId === r.id && 'border-moon/40 bg-moon/5',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="raga"
-                      disabled={!canConfigure}
-                      className="accent-[hsl(var(--moon))]"
-                      checked={c.settings.ragaId === r.id}
-                      onChange={() => c.chooseRaga(r.id)}
-                    />
-                    <span className="font-display text-lg">{r.name}</span>
-                    <span className="text-xs text-muted-foreground">{[r.time, r.feel].filter(Boolean).join(' · ')}</span>
-                  </label>
-                ))}
-              </fieldset>
-
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  I remember, on this device only, how far our dialogue has come, our last raga, and which breath
-                  techniques and little phrases we’ve explored — so I can pick up where we left off. Your recordings stay in memory only while we play.
-                </p>
-                <Button variant="ghost" size="sm" className="px-0 text-muted-foreground hover:text-foreground" disabled={!canConfigure} onClick={c.forget}>
-                  Forget our history
-                </Button>
-              </div>
-
-              <p className="flex gap-2 text-xs text-muted-foreground">
-                <Headphones className="w-4 h-4 shrink-0" />
-                With headphones I hear only you, and the drone won't confuse my ears.
-              </p>
-            </div>
-          </SheetContent>
-        </Sheet>
-      </footer>
+      {!engineering && controls}
 
       <p className="sr-only" aria-live="polite">{STATUS[c.phase]}</p>
       {heard && <HeardPanel phrase={c.lastPhrase} onClose={() => setHeard(false)} />}

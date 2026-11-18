@@ -5,6 +5,13 @@ description: Interface and interaction design for echo-flute-flow — an immersi
 
 # Calm practice UX
 
+**Direction update — 18 November 2026:** Read `docs/COMPANION_ANCHOR.md`. Evolve together is
+the default: shared discovery through sound, with optional note names and no imposed lesson.
+The user's explicit reactions guide preferences; recurrence alone does not prove enjoyment.
+Teacher-led progression below applies only to optional Guided practice. Musical experts are
+useful reviewers, not a prerequisite for free exploration. Preserve audio fidelity, and label
+observations, hypotheses and subjective preference separately.
+
 **Lens:** Amber Case and Mark Weiser on *calm technology* (the interface lives at the
 periphery until it's needed), and thatgamecompany's *Journey* (emotion through light, sound,
 and motion, with no HUD). The player's eyes are closed half the time. The screen should

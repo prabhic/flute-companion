@@ -7,16 +7,22 @@ export interface Frame {
   air: number; // 0 clear … 1 pure breath (1 − YIN clarity)
 }
 
-const TOL = 60; // cents a stable note may wander (hard blowing pulls ~20¢ sharp — still the same swara)
-const MIN_NOTE = 0.07; // s
-const MEEND_MIN_TIME = 0.06; // s
-const MEEND_MIN_SPAN = 150; // cents
-// ponytail: depth-only boundary between a breath pulse (deep single dip) and breath tremolo
-// (≤ ±3 dB periodic sway); a periodicity check would separate fast deep pulses from tremolo.
-const PULSE_DIP = 6; // dB below the running peak…
-const PULSE_RISE = 4; // …then back up by this much…
-const PULSE_WINDOW = 0.25; // …within this many seconds = a breath pulse
-const DYN_RANGE = 30; // dB of playing range mapped to dyn 0..1
+/** Segmentation thresholds. Defaults are the tuned values; Ultra engineering view overrides them. */
+export const PHRASE_DEFAULTS = {
+  tol: 60, // cents a stable note may wander (hard blowing pulls ~20¢ sharp — still the same swara)
+  minNote: 0.07, // s
+  meendMinTime: 0.06, // s
+  meendMinSpan: 150, // cents
+  // ponytail: depth-only boundary between a breath pulse (deep single dip) and breath tremolo
+  // (≤ ±3 dB periodic sway); a periodicity check would separate fast deep pulses from tremolo.
+  pulseDip: 6, // dB below the running peak…
+  pulseRise: 4, // …then back up by this much…
+  pulseWindow: 0.25, // …within this many seconds = a breath pulse
+  dynRange: 30, // dB of playing range mapped to dyn 0..1
+  accentDb: 4, // attack this far above the body = accent
+  swellSlope: 8, // dB/s of settled loudness change = swell / fade
+};
+export type PhraseParams = typeof PHRASE_DEFAULTS;
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -70,7 +76,7 @@ type Raw = Note & { start: number; end: number; cents: number; frames: Frame[] }
  * strength, breath pulses, accents, swells/fades, tremolo vs andolan, airiness, lip shading.
  * `refDb` = the player's strong-breath loudness (session peak); defaults to this phrase's peak.
  */
-export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
+export function segmentNotes(frames: Frame[], refDb?: number, p: PhraseParams = PHRASE_DEFAULTS): Note[] {
   const raw: Raw[] = [];
   let run: Frame[] = [];
 
@@ -80,7 +86,7 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
     if (part.length < 2) return;
     const start = part[0].t;
     const end = part[part.length - 1].t;
-    if (end - start < MIN_NOTE) return;
+    if (end - start < p.minNote) return;
     const cents = median(part.map((f) => f.cents!));
     raw.push({ semi: Math.round(cents / 100), dur: end - start, start, end, cents, frames: part });
   };
@@ -96,7 +102,7 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
       dip = null;
       continue;
     }
-    if (run.length && Math.abs(f.cents - median(run.map((r) => r.cents!))) > TOL) {
+    if (run.length && Math.abs(f.cents - median(run.map((r) => r.cents!))) > p.tol) {
       close();
       peak = -Infinity;
       dip = null;
@@ -104,13 +110,13 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
     run.push(f);
 
     if (f.db > peak && !dip) peak = f.db;
-    if (f.db < peak - PULSE_DIP && (!dip || f.db < dip.db)) dip = { db: f.db, t: f.t, idx: run.length - 1 };
+    if (f.db < peak - p.pulseDip && (!dip || f.db < dip.db)) dip = { db: f.db, t: f.t, idx: run.length - 1 };
     if (dip) {
-      if (f.db >= dip.db + PULSE_RISE && f.t - dip.t < PULSE_WINDOW) {
+      if (f.db >= dip.db + p.pulseRise && f.t - dip.t < p.pulseWindow) {
         close(dip.idx); // the push of air starts a new note on the same swara
         peak = f.db;
         dip = null;
-      } else if (f.t - dip.t >= PULSE_WINDOW) {
+      } else if (f.t - dip.t >= p.pulseWindow) {
         peak = f.db; // it settled lower — a fade, not a pulse
         dip = null;
       }
@@ -142,7 +148,7 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
     const b = merged[i];
     const between = frames.filter((f) => f.t > a.end && f.t < b.start);
     if (between.length < 2 || between.some((f) => f.cents === null)) continue;
-    if (b.start - a.end < MEEND_MIN_TIME || Math.abs(b.cents - a.cents) < MEEND_MIN_SPAN) continue;
+    if (b.start - a.end < p.meendMinTime || Math.abs(b.cents - a.cents) < p.meendMinSpan) continue;
     const dir = Math.sign(b.cents - a.cents);
     const monotonic = between.every((f, k) => k === 0 || Math.sign(f.cents! - between[k - 1].cents!) !== -dir);
     if (monotonic) b.glide = true;
@@ -158,7 +164,7 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
     if (next && next.start - n.end > 0.05) note.restAfter = next.start - n.end;
     if (n.glide) note.glide = true;
 
-    note.dyn = +clamp01((mean(dbs) - (ref - DYN_RANGE)) / DYN_RANGE).toFixed(2);
+    note.dyn = +clamp01((mean(dbs) - (ref - p.dynRange)) / p.dynRange).toFixed(2);
 
     const prev = merged[i - 1];
     if (prev && prev.semi === n.semi && n.start - prev.end < 0.3) note.pulse = true;
@@ -169,14 +175,14 @@ export function segmentNotes(frames: Frame[], refDb?: number): Note[] {
     // …and an accent settles after the push; a fade keeps falling.
     const rest = n.frames.filter((f) => f.t - n.start >= 0.3).map((f) => f.db);
     const settles = rest.length < 3 || median(body) - median(rest) < 3;
-    if (n.dur >= 0.2 && body.length > 2 && settles && Math.max(...head) - median(body) >= 4) note.accent = true;
+    if (n.dur >= 0.2 && body.length > 2 && settles && Math.max(...head) - median(body) >= p.accentDb) note.accent = true;
 
     if (n.dur >= 0.4) {
       // Skip attack and the last 80ms (the breath dip into a following pulse isn't a fade).
       const settled = n.frames.filter((f) => f.t - n.start > 0.06 && n.end - f.t > 0.08);
       const k = slope(settled.map((f) => f.t), settled.map((f) => f.db));
-      if (k >= 8) note.shape = 'swell';
-      else if (k <= -8) note.shape = 'fade';
+      if (k >= p.swellSlope) note.shape = 'swell';
+      else if (k <= -p.swellSlope) note.shape = 'fade';
     }
 
     if (n.dur >= 0.35) {

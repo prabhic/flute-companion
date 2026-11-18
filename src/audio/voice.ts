@@ -3,7 +3,7 @@ import type { Slot } from '@/music/rhythm';
 import { semiToHz } from '@/music/swara';
 
 /** Master bus: dry + generated reverb. Everything the companion sounds goes through `input`. */
-export function createOutput(ctx: AudioContext) {
+export function createOutput(ctx: AudioContext, monitor?: AnalyserNode) {
   const input = ctx.createGain();
   const master = ctx.createGain();
   master.gain.value = 0.9;
@@ -22,6 +22,8 @@ export function createOutput(ctx: AudioContext) {
   input.connect(master);
   input.connect(verb).connect(wet).connect(master);
   master.connect(ctx.destination);
+  // A parallel, unconnected analyser observes the final dry + wet mix without changing it.
+  if (monitor) master.connect(monitor);
   return input;
 }
 
