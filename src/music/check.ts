@@ -1,16 +1,20 @@
 // Self-check for the pure music + DSP core. Run: npm run check
 import assert from 'node:assert/strict';
 import './evolution.check.ts';
+import './musicCursor.check.ts';
+import { decodeCapture, encodeCapture } from '../audio/captureFile.ts';
+import { routeCapturedPhrase } from './turnRouting.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { caughtPhrase, freshPractice, practiceFocus, practiceTurn, restorePractice } from './practice.ts';
 import { yin } from '../audio/pitch.ts';
 import { segmentNotes, type Frame } from '../audio/phrase.ts';
 import { matchRaga, addToHistogram, ragaById, RAGAS } from './ragas.ts';
+import { STUDY_RAGAS, sargam, studyNotes } from './ragaLibrary.ts';
 import { composeResponse } from './companion.ts';
 import { semiToHz, swara, pc } from './swara.ts';
 import { bol, nextSam, respondBeat, toBeat, type Hit } from './rhythm.ts';
 import { createOnsets, detectOnsets } from '../audio/onset.ts';
-import { cloneTuning, diffNotes, replay, TUNING_DEFAULTS, windowAt, type Capture } from '../audio/pipeline.ts';
+import { cloneTuning, diffNotes, echoPlaybackDuration, replay, TUNING_DEFAULTS, windowAt, type Capture } from '../audio/pipeline.ts';
 
 const seeded = (s = 7) => {
   const next = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -88,6 +92,20 @@ assert.equal(matchRaga(addToHistogram(Array(12).fill(0), bhupaliPhrase))!.raga.i
 const yamanPhrase = [-1, 2, 4, 6, 7, 9, 11, 12].map((semi) => ({ semi, dur: 0.4 }));
 assert.equal(matchRaga(addToHistogram(Array(12).fill(0), yamanPhrase))!.raga.id, 'yaman');
 for (const r of RAGAS) assert.ok(r.pakad.every((s) => r.notes.includes(pc(s))), `${r.id} pakad stays in raga`);
+
+const studyIds = new Set<string>();
+assert.ok(STUDY_RAGAS.some((r) => r.tradition === 'hindustani') && STUDY_RAGAS.some((r) => r.tradition === 'carnatic'));
+for (const raga of STUDY_RAGAS) {
+  assert.ok(!studyIds.has(raga.id), raga.id);
+  studyIds.add(raga.id);
+  for (const line of ['aroha', 'avaroha', 'pakad', 'phrase'] as const) {
+    const notes = studyNotes(raga, line);
+    assert.ok(notes.length >= 4, `${raga.id} ${line}`);
+    assert.ok(notes.every((n) => raga.notes.includes(pc(n.semi))), `${raga.id} ${line} ${sargam(notes.map((n) => n.semi))}`);
+  }
+  assert.ok(!raga.sway || raga.sway.every((n) => raga.notes.includes(n)), `${raga.id} sway`);
+  if (raga.cousin) assert.ok(STUDY_RAGAS.some((other) => other.name === raga.cousin), raga.cousin);
+}
 
 // Companion: responses stay in raga, in range, and early exchanges mostly echo.
 const bhupali = ragaById('bhupali');
@@ -213,8 +231,24 @@ assert.equal(semiToHz(12, 300), 600);
   const mirror = composeResponse(phrase, { raga: bhupali, exchange: 99, preference: 'echo' });
   assert.deepEqual(mirror.notes, phrase, 'explicit echo neither truncates nor stretches');
   const variation = composeResponse(phrase, { raga: bhupali, exchange: 99, preference: 'vary' });
+  assert.equal(variation.move, 'variation', 'archive and telemetry distinguish a variation from an echo');
   assert.equal(variation.notes.filter((n, i) => n.semi !== phrase[i].semi).length, 1);
   assert.deepEqual(variation.notes.map((n) => [n.dur, n.restAfter, n.dyn, n.pulse]), phrase.map((n) => [n.dur, n.restAfter, n.dyn, n.pulse]));
+  const ragaPalette = composeResponse(
+    [0, 2, 4, 9].map((semi, i) => ({ semi, dur: 0.4 + i * 0.1, restAfter: 0.1, dyn: 0.5, at: i })),
+    { raga: bhupali, exchange: 99, preference: 'raga' },
+  );
+  assert.equal(ragaPalette.move, 'raga-variation');
+  assert.ok(ragaPalette.notes.every((n) => bhupali.notes.includes(pc(n.semi))), 'raga palette stays inside the selected raga note set');
+  assert.equal(ragaPalette.notes[2].semi, 7, 'raga palette chooses a nearby raga note that preserves the phrase contour');
+  assert.deepEqual(ragaPalette.notes.map((n) => [Math.round(n.dur * 10) / 10, n.restAfter, n.dyn]), [[0.4, 0.1, 0.5], [0.5, 0.1, 0.5], [0.6, 0.1, 0.5], [0.7, 0.1, 0.5]], 'raga palette keeps timing and breath');
+  assert.equal(ragaPalette.notes[2].at, undefined, 'changed synthetic pitches never use the recorded pitch segment');
+  assert.equal(composeResponse([{ semi: 1, dur: 0.4 }], { raga: null, exchange: 0, preference: 'raga' }).move, 'echo', 'no palette match falls back to the phrase while a raga emerges');
+  const sparse = [-3, -2, 0, -2, -3, 0, -2].map((semi) => ({ semi, dur: 0.3 }));
+  const small = composeResponse(sparse, { raga: null, exchange: 2, preference: 'vary' });
+  assert.equal(small.notes[5].semi, -2, 'a sparse phrase takes the nearby move instead of jumping to Pa');
+  const loneSa = [{ semi: 0, dur: 0.5 }];
+  assert.deepEqual(composeResponse(loneSa, { raga: null, exchange: 2, preference: 'vary' }).notes, loneSa);
   assert.ok(notes[1].restAfter > 0.1, 'segmentation keeps the breath gap before Ga');
 }
 
@@ -267,7 +301,7 @@ assert.equal(semiToHz(12, 300), 600);
 
 // Replay (Ultra engineering view): hops → windows → gate → YIN → frames → notes, with any Tuning.
 {
-  const sa = 330, hop = 1024, seg = [[0, 0.6], [2, 0.6], [4, 0.6], [null, 1.2]] as const;
+  const sa = 330, hop = 1024, seg = [[0, 0.6], [2, 0.6], [4, 0.6], [null, 2.3]] as const;
   const signal: number[] = [];
   let phase = 0;
   for (const [semi, dur] of seg) for (let i = 0; i < dur * sr; i++) {
@@ -279,6 +313,7 @@ assert.equal(semiToHz(12, 300), 600);
   for (let i = 0; i + hop <= signal.length; i += hop) chunks.push({ t: i / sr, data: Float32Array.from(signal.slice(i, i + hop)) });
   const cap: Capture = { chunks, sampleRate: sr, saHz: sa, floor: 0.002, peakBefore: -Infinity, exchange: 0 };
   assert.deepEqual([...windowAt(cap, 5)!], signal.slice(4 * hop, 6 * hop).map((x) => Math.fround(x)), 'window = previous hop + this hop');
+  assert.deepEqual(decodeCapture(encodeCapture(cap)), cap, 'capture export preserves PCM and replay metadata');
   const base = replay(cap, TUNING_DEFAULTS);
   assert.deepEqual(base.notes.map((n) => n.semi), [0, 2, 4], 'replay hears Sa Re Ga');
   assert.equal(base.endReason, 'silence');
@@ -290,35 +325,87 @@ assert.equal(semiToHz(12, 300), 600);
   deaf.yin.minHz = 360; // Sa (330 Hz) is now below YIN's search range
   assert.notEqual(replay(cap, deaf).notes[0]?.semi, 0, 'a tuning change reaches the notes');
   assert.ok(diffNotes(base.notes, replay(cap, deaf).notes).length > 0);
+
+  const longPause = cloneTuning(TUNING_DEFAULTS);
+  longPause.phrase.silenceToEnd = 60;
+  const quietHop = new Float32Array(hop);
+  const gapHops = Math.ceil(13 * sr / hop);
+  const separated = [
+    ...chunks.map(({ data }) => data),
+    ...Array<Float32Array>(gapHops).fill(quietHop),
+    ...chunks.map(({ data }) => data),
+  ].map((data, i) => ({ t: i * hop / sr, data }));
+  const longReplay = replay({ ...cap, chunks: separated }, longPause);
+  assert.deepEqual(longReplay.notes.map((n) => n.semi), [0, 2, 4, 0, 2, 4],
+    'the base capture budget does not end a pause within the configured range');
+}
+
+{
+  const quiet: Frame = { t: 0, cents: null, db: -70, air: 1 };
+  const pitched: Frame = { t: 0.02, cents: 200, db: -20, air: 0.2 };
+  assert.equal(routeCapturedPhrase('evolve', [], [pitched, quiet], true), 'skip');
+  const twoVoiced = [pitched, { ...pitched, t: 0.04 }];
+  assert.equal(routeCapturedPhrase('evolve', [], twoVoiced, true), 'recorded-fallback');
+  assert.equal(routeCapturedPhrase('evolve', [], twoVoiced, false), 'skip');
+  assert.equal(routeCapturedPhrase('learn', [], twoVoiced, true), 'skip');
+  assert.equal(routeCapturedPhrase('echo', [], twoVoiced, true), 'respond');
 }
 
 console.log('✓ music + DSP core checks passed');
 
-// Real-playing fixtures (fixtures/README.md): recorded frames + what the player says they played.
-// These, not the synthetic cases above, are the ground truth for every breath threshold.
+// Derived-frame fixtures and player-reviewed raw captures share the same note assertions.
 type Expect = { semi: number; glide?: boolean; pulse?: boolean; accent?: boolean; shape?: string; sway?: 'tremolo' | 'shake' };
 const dir = new URL('../../fixtures/', import.meta.url);
 const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
 let failed = 0;
 for (const file of files) {
-  const fx = JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as { label: string; refDb: number; frames: Frame[]; expect: Expect[] };
-  const heard: Expect[] = segmentNotes(fx.frames, fx.refDb).map((n) => ({
-    semi: n.semi,
-    ...(n.glide && { glide: true }),
-    ...(n.pulse && { pulse: true }),
-    ...(n.accent && { accent: true }),
-    ...(n.shape && { shape: n.shape }),
-    ...(n.tremolo && { sway: 'tremolo' as const }),
-    ...(n.shake && { sway: 'shake' as const }),
-  }));
   try {
+    const fx = JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as {
+      label: string; refDb: number; frames: Frame[]; expect: Expect[];
+      kind?: string; tuning?: typeof TUNING_DEFAULTS;
+      expectedCapture?: {
+        endReason: ReturnType<typeof replay>['endReason'];
+        route: ReturnType<typeof routeCapturedPhrase>;
+        drySeconds?: [number, number];
+      };
+    };
+    let notes;
+    if (fx.kind === 'echo-flute-capture') {
+      const capture = decodeCapture(readFileSync(new URL(file, dir), 'utf8'));
+      const result = replay(capture, fx.tuning ?? TUNING_DEFAULTS);
+      assert.ok(fx.expectedCapture, 'annotate expectedCapture for raw fixtures');
+      assert.equal(result.endReason, fx.expectedCapture.endReason, 'phrase end');
+      assert.equal(routeCapturedPhrase('evolve', result.notes, result.frames, capture.chunks.length > 0),
+        fx.expectedCapture.route, 'Play together routing');
+      const bounds = fx.expectedCapture.drySeconds;
+      if (bounds) {
+        const firstQuiet = result.frames.reduce((index, frame, i) => frame.cents === null ? index : i + 1, 0);
+        const quiet = result.frames[firstQuiet];
+        assert.ok(quiet && result.endReason === 'silence', 'dry trim needs a silence boundary');
+        const samples = Float32Array.from(capture.chunks.flatMap(({ data }) => [...data]));
+        const duration = echoPlaybackDuration(samples, capture.sampleRate, quiet.t - capture.chunks[0].t, capture.floor);
+        assert.ok(duration >= bounds[0] && duration <= bounds[1], `dry duration ${duration} outside ${bounds}`);
+      }
+      notes = result.notes;
+    } else {
+      notes = segmentNotes(fx.frames, fx.refDb);
+    }
+    const heard: Expect[] = notes.map((n) => ({
+      semi: n.semi,
+      ...(n.glide && { glide: true }),
+      ...(n.pulse && { pulse: true }),
+      ...(n.accent && { accent: true }),
+      ...(n.shape && { shape: n.shape }),
+      ...(n.tremolo && { sway: 'tremolo' as const }),
+      ...(n.shake && { sway: 'shake' as const }),
+    }));
     assert.deepEqual(heard, fx.expect);
     console.log(`  ✓ ${file} — ${fx.label}`);
-  } catch {
+  } catch (error) {
     failed++;
-    console.log(`  ✗ ${file} — ${fx.label}\n      expected ${JSON.stringify(fx.expect)}\n      heard    ${JSON.stringify(heard)}`);
+    console.log(`  ✗ ${file}`, error);
   }
 }
-if (files.length) console.log(`${files.length - failed}/${files.length} real-playing fixtures agree`);
+if (files.length) console.log(`  ${files.length - failed}/${files.length} real-playing fixtures agree`);
 else console.log('  (no real-playing fixtures yet — see fixtures/README.md)');
 if (failed) process.exit(1);

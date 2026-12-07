@@ -49,7 +49,25 @@ const listening = () => status('Your turn');
 try {
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
-  assert.equal(await page.getByRole('button', { name: 'Evolve together', exact: true }).getAttribute('aria-pressed'), 'true', 'exploration is the new default');
+  assert.equal(await page.getByRole('button', { name: 'Play together', exact: true }).getAttribute('aria-pressed'), 'true', 'exploration is the new default');
+  await click('Settings');
+  const replyPause = page.getByLabel('Pause before reply (ms)', { exact: true });
+  assert.equal(await replyPause.inputValue(), '2000');
+  await replyPause.fill('2345');
+  await replyPause.press('Enter');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('echo-flute-flow:settings')).replyPauseMs === 2345);
+  await page.reload();
+  await click('Settings');
+  assert.equal(await replyPause.inputValue(), '2345', 'millisecond precision survives reload');
+  await replyPause.fill('60001');
+  await replyPause.press('Enter');
+  assert.equal(await replyPause.inputValue(), '60000');
+  await replyPause.fill('299');
+  await replyPause.press('Enter');
+  assert.equal(await replyPause.inputValue(), '300');
+  await replyPause.fill('2000');
+  await replyPause.press('Enter');
+  await page.keyboard.press('Escape');
   await click('Play tanpura drone');
   await click('Begin');
   await status('Hold a home note');
@@ -64,7 +82,7 @@ try {
   await listening();
   await page.waitForTimeout(600);
   // Exploration learns from explicit reactions, with no guided offers or note labels.
-  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
+  await page.evaluate(() => window.testMic.play([{ semi: 0, dur: 0.4, gap: 1 }, { semi: 2, dur: 0.5 }, { semi: 4, dur: 0.6 }]));
   await status('Listen…');
   await listening();
   await page.getByRole('img', { name: 'Your phrase shape', exact: true }).waitFor();
@@ -73,8 +91,20 @@ try {
   assert.equal(await page.getByRole('button', { name: 'More like this', exact: true }).isEnabled(), false, 'one reaction per reply');
   const evolved = await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).evolution);
   assert.equal(evolved.turns, 1);
+  assert.deepEqual(evolved.last.notes.map((note) => note.semi), [0, 2, 4], 'a one-second rest stays in the same phrase');
   assert.equal(evolved.preferences.mirror.more, 1);
   assert.ok(evolved.motifs.some((m) => m.liked === 1));
+  await page.evaluate(() => window.testMic.play([{ semi: 2, dur: 0.12 }]));
+  await page.getByText('I echoed your recording.', { exact: true }).waitFor();
+  await status('Listen…');
+  await listening();
+  assert.equal(await page.getByRole('button', { name: 'More like this', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Again, slower', exact: true }).isEnabled(), false);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('echo-flute-flow:journey')).evolution),
+    evolved, 'a recorded fallback leaves motif memory and preferences untouched');
+  await click('Play it again');
+  await status('Listen…');
+  await listening();
   await click('Rest');
   await page.reload();
   await click('Begin');
@@ -169,10 +199,33 @@ try {
   await page.waitForTimeout(150);
   await page.screenshot({ path: '/tmp/flute-engineering-stage.png', fullPage: true });
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'desktop stage fits the screen for recording');
+  assert.equal(await page.locator('.eng-app-header').isVisible(), false, 'stage hides the app header');
+  assert.equal(await page.locator('.eng-session').count(), 0, 'stage removes the session footer');
+  const modeSelector = page.getByRole('group', { name: 'How we play' });
+  assert.equal(await modeSelector.getByRole('button').count(), 5, 'stage keeps all play modes including the raga experiment');
+  const modeBox = await modeSelector.boundingBox();
+  assert.ok(modeBox && Math.abs(modeBox.x + modeBox.width / 2 - 720) < 2, 'stage centers the selector');
+  const scheduled = page.locator('.eng-node').last().getByText(/s scheduled/);
+  const slowerDuration = parseFloat(await scheduled.innerText());
+  const speed = page.getByLabel('Speed', { exact: true });
+  assert.equal(await speed.inputValue(), '1', 'stage starts at normal reply speed');
+  await speed.selectOption('1.5');
+  await page.locator('.eng-stage-view[data-phase="listening"]').waitFor();
+  await click('Replay');
+  const fasterDuration = parseFloat(await scheduled.innerText());
+  assert.ok(fasterDuration < slowerDuration * 0.75, 'stage replays the same reply faster at 1.5×');
+  await speed.selectOption('1');
+  await page.locator('.eng-stage-view[data-phase="listening"]').waitFor();
+  await modeSelector.getByRole('button', { name: 'Raga palette' }).click();
+  await page.locator('.eng-stage-view[data-phase="listening"]').waitFor();
+  assert.equal(await modeSelector.getByRole('button', { name: 'Raga palette' }).getAttribute('aria-pressed'), 'true', 'raga palette is independently selectable in stage view');
+  await modeSelector.getByRole('button', { name: 'Small variation' }).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await modeSelector.getByRole('button', { name: 'Small variation' }).getAttribute('aria-pressed'), 'true');
+  await click('Echo me');
   await click('Companion');
-  await status('Listen…');
   await listening();
-  assert.equal(await page.evaluate(() => window.testMic.streams.length), streamsBefore, 'switching during playback keeps the same session');
+  assert.equal(await page.evaluate(() => window.testMic.streams.length), streamsBefore, 'switching views keeps the same session');
   await click('Engineering');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(350);
@@ -182,7 +235,15 @@ try {
   await page.locator('.engineering[data-phase="idle"]').waitFor();
   assert.equal(await page.locator('.eng-node.is-active').count(), 0, 'Rest clears active pipeline stages');
   await page.getByText('DISCONNECTED', { exact: true }).waitFor();
-  await click('Vary a little');
+  await click('Stage view');
+  await click('Begin');
+  await page.locator('.eng-stage-view[data-phase="listening"]').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Begin', exact: true }).count(), 0, 'the live orbit does not restart capture');
+  await click('Stop');
+  await page.locator('.eng-stage-view[data-phase="idle"]').waitFor();
+  await page.getByRole('button', { name: 'Begin', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await click('Small variation');
   await page.getByText('Local musical rules', { exact: true }).waitFor();
   await click('Echo me');
   await page.reload();
@@ -317,6 +378,45 @@ try {
   await click('Companion');
   await page.setViewportSize({ width: 1100, height: 1000 });
   await page.screenshot({ path: '/tmp/flute-evolve-ready.png', fullPage: true });
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() { window.testSpeech = this; }
+      abort() { if (window.testSpeech === this) window.testSpeech = null; }
+    };
+  });
+  await page.evaluate(() => {
+    localStorage.setItem('echo-flute-flow:settings', JSON.stringify({
+      playVersion: 2, style: 'evolve', tuned: true, saHz: 330, replyPauseMs: 300,
+    }));
+  });
+  await page.reload();
+  await click('Settings');
+  const fluteCommands = page.getByRole('switch', { name: /Flute commands/ });
+  const voiceCommands = page.getByRole('switch', { name: /Voice commands/ });
+  assert.equal(await fluteCommands.getAttribute('aria-checked'), 'false');
+  assert.equal(await voiceCommands.getAttribute('aria-checked'), 'false');
+  await fluteCommands.click();
+  await voiceCommands.click();
+  await page.keyboard.press('Escape');
+  await click('Begin');
+  await listening();
+  const journeyBeforeCue = await page.evaluate(() => localStorage.getItem('echo-flute-flow:journey'));
+  const bhupaliReply = page.getByText('Here’s a phrase inspired by Bhupali.', { exact: true });
+  await page.evaluate(() => window.testMic.play([
+    { semi: 0, dur: 0.26 }, { semi: 7, dur: 0.26 },
+    { semi: 4, dur: 0.26 }, { semi: -3, dur: 0.9 },
+  ]));
+  await bhupaliReply.waitFor();
+  await status('Listen…');
+  await listening();
+  assert.equal(await page.evaluate(() => localStorage.getItem('echo-flute-flow:journey')), journeyBeforeCue);
+  await page.waitForFunction(() => Boolean(window.testSpeech));
+  await page.evaluate(() => window.testSpeech.onresult({
+    resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Echo, play Bhupali.' } }],
+  }));
+  await status('Listen…');
+  await click('Rest');
+  await page.waitForFunction(() => !window.testSpeech);
   assert.deepEqual(errors, [], 'no browser exceptions');
   console.log('✓ reciprocal evolution, preference persistence, optional agent proposals and late-result cancellation; engineering telemetry, live input/output, view switching, stage mode, persistence, mobile layout; tuning, microphone → worklet → echo, replay, slower playback, learning, memory, Rest, permission cancellation/recovery, and mobile layout');
 } catch (error) {

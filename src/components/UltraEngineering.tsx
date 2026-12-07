@@ -1,7 +1,8 @@
+import { decodeCapture, encodeCapture } from '@/audio/captureFile';
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Activity, Compass, Filter, Gauge, MessageCircle, Mic, Music, Scissors, Volume2, type LucideIcon } from 'lucide-react';
 import {
-  cloneTuning, curveAt, diffNotes, FATES, replay, TUNING_DEFAULTS,
+  cloneTuning, curveAt, diffNotes, FATES, replay, REPLY_PAUSE_MS, TUNING_DEFAULTS,
   type Capture, type Fate, type Replay, type Tuning,
 } from '@/audio/pipeline';
 import type { useCompanion } from '@/hooks/useCompanion';
@@ -39,8 +40,8 @@ const PARAMS: Record<Group, Record<string, [string, [number, number, number], st
     fluteLow: ['Lowest pitch (¢ from Sa)', [-1200, 0, 50], 'Rejects tanpura and hum. Mandra Pa = −500¢.'],
   },
   phrase: {
-    silenceToEnd: ['Silence that ends a phrase (s)', [0.2, 2, 0.05], 'Shorter = faster reply; a mid-phrase breath may split it.'],
-    maxPhrase: ['Phrase length limit (s)', [3, 20, 1], 'A phrase that never pauses still gets an answer.'],
+    silenceToEnd: ['Silence that ends a phrase (s)', [REPLY_PAUSE_MS.min / 1000, REPLY_PAUSE_MS.max / 1000, 0.001], 'Shorter = faster reply; a mid-phrase breath may split it.'],
+    maxPhrase: ['Phrase capture budget before pause allowance (s)', [3, 20, 1], 'A phrase that never pauses still gets an answer.'],
   },
   segment: {
     tol: ['Same-note wander (¢)', [20, 150, 5], 'Frames within this of the run median stay one note.'],
@@ -80,7 +81,7 @@ const STAGES: { id: StageId; name: string; icon: LucideIcon; file: string; group
   ] },
   { id: 'phrase', name: 'Phrase', icon: Scissors, file: 'src/hooks/useCompanion.ts · onWindow', group: 'phrase', purpose: 'Cuts the stream into one phrase to answer.', algo: [
     'Each in-phrase window → Frame { t, cents | null, db, air }.',
-    'Ends after silenceToEnd without sound, or at maxPhrase.',
+    'Ends after silenceToEnd without a detected tone, with a capture limit of maxPhrase plus silenceToEnd.',
     'refDb = max(session peak − 1, phrase peak).',
   ] },
   { id: 'segment', name: 'Notes', icon: Music, file: 'src/audio/phrase.ts · segmentNotes', group: 'segment', purpose: 'Turns frames into swaras with breath expression.', algo: [
@@ -96,7 +97,7 @@ const STAGES: { id: StageId; name: string; icon: LucideIcon; file: string; group
   { id: 'compose', name: 'Reply', icon: MessageCircle, file: 'src/music/companion.ts · composeResponse', purpose: 'Chooses what to play back.', algo: [
     'echo / extend / answer / ornament / pakad / breath / lead.',
     'Replay: free dialogue, fixed seed — differences come only from analysis.',
-    'Live guided practice uses practice.ts; Evolve together uses evolution.ts. This replay is a free-response simulation, not the actual live decision.',
+    'Live guided practice uses practice.ts; Play together uses evolution.ts. This replay is a free-response simulation, not the actual live decision.',
   ] },
   { id: 'voice', name: 'Voice', icon: Volume2, file: 'src/audio/voice.ts', purpose: 'Sounds the reply — your recording where it can.', algo: [
     'Notes that came from you replay from your recording; the rest are synthesised.',
@@ -113,31 +114,6 @@ const GROUPS: { label: string; ids: StageId[] }[] = [
 const fmt = (x: number | null | undefined, d = 1) => (x === null || x === undefined || !isFinite(x) ? '—' : x.toFixed(d));
 const sargam = (ns: Note[]) => ns.map((n) => swara(n.semi).short).join(' ') || '—';
 const count = (r: Replay, f: Fate) => r.windows.filter((w) => w.fate === f).length;
-
-function encodeCapture(c: Capture) {
-  const hop = c.chunks[0]?.data.length ?? 0;
-  const all = new Float32Array(hop * c.chunks.length);
-  c.chunks.forEach((ch, i) => all.set(ch.data, i * hop));
-  const bytes = new Uint8Array(all.buffer);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const { chunks: _, ...meta } = c;
-  return JSON.stringify({ kind: 'echo-flute-capture', version: 1, ...meta, hop, ts: c.chunks.map((ch) => ch.t), samples: btoa(bin) });
-}
-
-function decodeCapture(text: string): Capture {
-  const j = JSON.parse(text);
-  if (j.kind !== 'echo-flute-capture' || j.version !== 1 || !Array.isArray(j.ts)) throw new Error('Not an echo-flute capture file.');
-  const bin = atob(j.samples);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const all = new Float32Array(bytes.buffer);
-  if (all.length !== j.hop * j.ts.length) throw new Error('Capture file is truncated.');
-  return {
-    chunks: j.ts.map((t: number, i: number) => ({ t, data: all.slice(i * j.hop, (i + 1) * j.hop) })),
-    sampleRate: j.sampleRate, saHz: j.saHz, floor: j.floor, peakBefore: j.peakBefore ?? -Infinity, exchange: j.exchange ?? 0,
-  };
-}
 
 function download(name: string, text: string) {
   const a = document.createElement('a');
@@ -528,7 +504,7 @@ export function UltraEngineering({ c }: { c: CompanionEngine }) {
           }} />
           <button className={btn} disabled={!edited} onClick={() => setDraft(cloneTuning(TUNING_DEFAULTS))}>Reset all</button>
           <button className={btn} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(draft, null, 2)); setNote('Tuning copied as JSON.'); }}>Copy tuning</button>
-          <button className={`rounded-md px-3 py-1.5 text-sm ${live ? 'border border-white/15 text-slate-400' : 'bg-[#ffc183] text-black'}`} disabled={live} onClick={() => { c.applyTuning(draft); setNote('Live engine now uses this tuning (this session only).'); }}>
+          <button className={`rounded-md px-3 py-1.5 text-sm ${live ? 'border border-white/15 text-slate-400' : 'bg-[#ffc183] text-black'}`} disabled={live} onClick={() => { c.applyTuning(draft); setNote('Tuning applied. Pause before reply saved.'); }}>
             {live ? 'Live = this tuning' : 'Apply to live engine'}
           </button>
         </div>

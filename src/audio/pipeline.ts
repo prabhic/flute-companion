@@ -7,16 +7,43 @@ import { hzToCents } from '../music/swara.ts';
 import { addToHistogram, rankRagas, type Raga } from '../music/ragas.ts';
 import { composeResponse, type Note, type Response } from '../music/companion.ts';
 
+export const REPLY_PAUSE_MS = { min: 300, max: 60_000, initial: 2_000 };
+export const normalizeReplyPause = (ms: unknown) =>
+  typeof ms === 'number' && Number.isFinite(ms)
+    ? Math.min(REPLY_PAUSE_MS.max, Math.max(REPLY_PAUSE_MS.min, Math.round(ms)))
+    : REPLY_PAUSE_MS.initial;
+
 export const TUNING_DEFAULTS = {
   gate: { floorMin: 0.012, onTimesFloor: 3, offRatio: 0.6 }, // rms: on = max(floorMin, floor·k), off = on·ratio
   yin: { minHz: 120, maxHz: 2400, threshold: 0.15 },
   // Airy tone still counts at clarity ≥ 0.6. Lowest bansuri note is mandra Pa (−500¢); every tanpura
   // string sits at or below −1200¢, so anything under −700¢ is the drone (or a hum), never the flute.
   voicing: { clarity: 0.6, fluteLow: -700 },
-  phrase: { silenceToEnd: 0.7, maxPhrase: 12 }, // s
+  phrase: { silenceToEnd: REPLY_PAUSE_MS.initial / 1000, maxPhrase: 12 }, // s
   segment: PHRASE_DEFAULTS,
 };
 export type Tuning = typeof TUNING_DEFAULTS;
+// Reserve time for a configured pause in addition to the base capture budget.
+export const phraseCaptureLimit = ({ silenceToEnd, maxPhrase }: Tuning['phrase']) => maxPhrase + silenceToEnd;
+
+// Dry Echo needs room for device and acoustic delay, without the synthetic reverb tail.
+export const ECHO_FEEDBACK_GUARD = 0.2;
+
+/** Trim only terminal quiet. Scan waveform energy so unlabelled touches and breath can survive. */
+export function echoPlaybackDuration(samples: Float32Array, sampleRate: number, quietFrom: number, noiseFloor: number) {
+  const hop = Math.round(sampleRate * 0.02);
+  const start = Math.min(samples.length, Math.max(0, Math.ceil(quietFrom * sampleRate)));
+  const threshold = Math.max(0.003, noiseFloor * 1.2);
+  let end = samples.length;
+  while (end > start) {
+    const from = Math.max(start, end - hop);
+    if (rms(samples.subarray(from, end)) > threshold) break;
+    end = from;
+  }
+  // Leave a little quiet for the natural release and playback edge fade.
+  return Math.min(samples.length, end + Math.round(0.12 * sampleRate)) / sampleRate;
+}
+
 export const cloneTuning = (t: Tuning): Tuning => JSON.parse(JSON.stringify(t));
 
 /** One worklet window → loudness, gate thresholds, YIN pitch, voicing decision. */
@@ -115,7 +142,7 @@ export function replay(c: Capture, T: Tuning, now: () => number = () => performa
     if (!sounding) silence ??= t;
     else silence = null;
     if (silence !== null && t - silence > T.phrase.silenceToEnd) { end = t; endReason = 'silence'; }
-    else if (t - start! > T.phrase.maxPhrase) { end = t; endReason = 'limit'; }
+    else if (t - start! > phraseCaptureLimit(T.phrase)) { end = t; endReason = 'limit'; }
   }
   if (start !== null && end === null) endReason = 'data';
 

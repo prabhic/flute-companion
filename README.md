@@ -2,6 +2,13 @@
 
 **Vision:** develop a shared musical language through play. Read [our anchor](docs/COMPANION_ANCHOR.md).
 
+## Desktop Agent Control
+
+After installing dependencies, run `npm run desktop`. The desktop app saves recent
+flute turns as local WAVs with exportable note logs. Open **Agent Control** to replay
+a turn, ask a connected ACP agent about it, or save an app or skill proposal.
+See [Desktop Agent Control](docs/DESKTOP_AGENT_CONTROL.md) for setup and recording details.
+
 ## Play
 
 ```sh
@@ -13,11 +20,11 @@ Open http://localhost:5180 (microphone access needs localhost or HTTPS). Choose 
 allow your microphone, and hold a comfortable home note until the companion finds your tuning. Let it
 rest, then play a short phrase. A pause of about a breath ends your turn.
 
-- **Evolve together** (default) reflects your phrases, remembers recurring motifs, and tries small
+- **Play together** (default) reflects your phrases, remembers recurring motifs, and tries small
   variations. **More like this** and **Another direction** change future gesture preferences.
   No required imitation; note names are optional in Settings.
 - **Echo me** returns your notes, timing and breath. By default it uses your own recording.
-- **Vary a little** keeps your phrase and changes one note. Listen for the little turn.
+- **Small variation** keeps your phrase and changes one note. Listen for the little turn.
 - **Guided practice** begins by echoing you, then offers small phrases to repeat. It revisits
   each phrase before adding another note. If a phrase isn't heard back, it slows down;
   after a few attempts it returns to free play and revisits the same material later.
@@ -28,7 +35,7 @@ rest, then play a short phrase. A pause of about a breath ends your turn.
 In Guided practice, **Discover together** starts with Bhupali and gradually explores the
 existing raga collection. Choosing a particular raga keeps practice there. Phrase familiarity,
 Sa, and settings are remembered on this device. Settings includes **Forget our history**.
-Audio recordings are temporary in-memory buffers, never uploaded or saved to localStorage.
+In the browser, audio recordings are temporary in-memory buffers.
 Headphones help, especially with the optional tanpura. The Drum control retains the separate
 rhythm call-and-response mode.
 

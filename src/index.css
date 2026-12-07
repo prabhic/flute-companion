@@ -5,6 +5,7 @@
 /* Night-raga palette (calm-practice-ux skill): ink night, saffron breath, moonlit reply. */
 @layer base {
   :root {
+    --app-height: 100dvh;
     --ink: 232 38% 9%;
     --saffron: 32 92% 62%;
     --moon: 205 45% 84%;
@@ -82,4 +83,24 @@
     .orb-breathe::after { animation: none; }
     .orb { transition: background 600ms ease; }
   }
+}
+
+main[hidden] { display: none; }
+
+/* Share the app background with macOS window controls and leave them room to receive clicks. */
+.desktop-window {
+  --titlebar-height: 36px;
+  --app-height: calc(100dvh - var(--titlebar-height));
+}
+
+.desktop-drag-region {
+  height: var(--titlebar-height);
+  margin-inline-start: 84px;
+  app-region: drag;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+:fullscreen .desktop-window {
+  --titlebar-height: 0px;
 }

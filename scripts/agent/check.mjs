@@ -1,3 +1,4 @@
+import { parseCursorRequest, proposeCursorEdits } from '../../desktop/music-cursor.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createBridge, parseContext, reflectViaACP } from './bridge.mjs';
@@ -33,3 +34,19 @@ try {
   assert.equal(calls, 1);
 } finally { await new Promise((resolve) => server.close(resolve)); }
 console.log('✓ ACP bridge: real SDK protocol against fixture adapter, model selection, denied tool permissions, invalid output, timeout, cancellation, missing adapter, origin/body validation');
+
+const cursor = { instruction: 'try a quiet ending', selection: { start: 0, end: 2 },
+  saHz: 330, ragaId: 'bhupali', notes: [{ semi: 2, dur: 0.5 }, { semi: 4, dur: 0.5 }],
+  pcm: 'must be ignored', history: ['Original'] };
+assert.equal(parseCursorRequest(cursor).pcm, undefined);
+assert.throws(() => parseCursorRequest({ ...cursor, selection: { start: 0, end: 3 } }), /Invalid musical request/);
+const goodCursor = await proposeCursorEdits(cursor, undefined, async (prompt) => {
+  assert.ok(!prompt.includes('must be ignored'));
+  return JSON.stringify({ explanation: 'Settle by ear.', suggestions: [
+    { title: 'Gentle landing', operation: { kind: 'ending', direction: 'settle' } },
+  ] });
+});
+assert.deepEqual(goodCursor.suggestions[0].operation, { kind: 'ending', direction: 'settle' });
+await assert.rejects(proposeCursorEdits(cursor, undefined, async () =>
+  '{"explanation":"example","suggestions":[{"title":"invalid","operation":{"kind":"shell"}}]}'), /Invalid musical proposal/);
+console.log('✓ Music Cursor ACP request bounds and operation allowlist');

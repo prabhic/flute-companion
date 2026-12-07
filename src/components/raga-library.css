@@ -1,0 +1,92 @@
+.raga-library {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  color: #e8edf5;
+}
+.raga-library-header,
+.raga-library-grid { max-width: 1180px; margin-inline: auto; }
+.raga-library-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.raga-library-header h1 {
+  font-size: clamp(32px, 4vw, 48px);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  font-weight: 400;
+}
+.raga-kicker { color: #ffc183; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+.raga-library-header p { max-width: 46rem; color: hsl(225 15% 78%); margin-top: 8px; }
+.raga-back, .raga-hear, .raga-ear button, .raga-filters button, .raga-list button {
+  border: 1px solid hsl(232 18% 28%);
+  background: hsl(232 22% 16%);
+  color: inherit;
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.raga-back:hover, .raga-hear:hover, .raga-ear button:hover, .raga-filters button:hover, .raga-list button:hover {
+  border-color: hsl(205 45% 70%);
+}
+.raga-hear[aria-pressed="true"], .raga-filters button[aria-pressed="true"], .raga-list button[aria-pressed="true"] {
+  background: hsl(205 45% 84% / 0.14);
+  border-color: hsl(205 45% 70%);
+}
+.raga-ear button[aria-pressed="true"] { background: hsl(32 92% 62% / 0.16); border-color: #ffc183; }
+.raga-library-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.raga-side, .raga-detail {
+  background: #121722;
+  border: 1px solid #9babc522;
+  border-radius: 16px;
+  padding: 14px;
+}
+.raga-search, .raga-filters { display: flex; gap: 8px; margin-bottom: 12px; }
+.raga-search input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid hsl(232 18% 28%);
+  background: hsl(232 22% 12%);
+  color: inherit;
+  padding: 8px 12px;
+}
+.raga-filters button { padding: 6px 10px; font-size: 13px; }
+.raga-list { list-style: none; margin: 0; padding: 0; max-height: 560px; overflow: auto; }
+.raga-list button {
+  width: 100%;
+  text-align: left;
+  border-radius: 12px;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.raga-list small, .raga-meta, .raga-limit, .raga-legend { color: hsl(225 15% 74%); }
+.raga-detail h2 { font-size: 32px; line-height: 1.1; }
+.raga-meta { margin: 6px 0 12px; }
+.raga-home { margin-bottom: 8px; }
+.raga-lines { display: grid; gap: 12px; }
+.raga-line {
+  border-top: 1px solid hsl(232 18% 24%);
+  padding-top: 12px;
+}
+.raga-line header, .raga-line-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.raga-deva { font-size: 22px; letter-spacing: 0.04em; margin: 6px 0 2px; }
+.raga-roman { color: #d7e6f2; letter-spacing: 0.03em; }
+.raga-ear { display: flex; gap: 8px; }
+.raga-ear button { font-size: 13px; padding: 6px 10px; }
+.raga-tally { margin-top: 14px; color: #ffc183; }
+.raga-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+@media (max-width: 800px) {
+  .raga-library-grid { grid-template-columns: 1fr; }
+  .raga-list { max-height: 240px; }
+}

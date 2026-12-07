@@ -1,5 +1,12 @@
+import { MusicCursor } from '@/components/MusicCursor';
 import { useEffect, useState } from 'react';
-import { AudioLines, CircuitBoard, Drum, Headphones, Microscope, Settings2, Waves } from 'lucide-react';
+import { AudioLines, CircuitBoard, Drum, Headphones, Library, MessageSquare, Microscope, Repeat2, PencilLine, Settings2, Waves } from 'lucide-react';
+import { SessionListeners } from '@/components/SessionListeners';
+import { useLatestReview } from '@/hooks/useLatestReview';
+import type { ListenerId } from '@/music/sessionReview';
+import { LiveLooper } from '@/components/LiveLooper';
+import { AgentControl } from '@/components/AgentControl';
+import { RagaLibrary } from '@/components/RagaLibrary';
 import { EvolutionControls } from '@/components/EvolutionControls';
 import { Engineering } from '@/components/Engineering';
 import { UltraEngineering } from '@/components/UltraEngineering';
@@ -7,6 +14,7 @@ import { HeardPanel } from '@/components/HeardPanel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { REPLY_PAUSE_MS, normalizeReplyPause } from '@/audio/pipeline';
 import { useCompanion } from '@/hooks/useCompanion';
 import { RAGAS } from '@/music/ragas';
 import { BANSURI_KEYS, swara } from '@/music/swara';
@@ -115,21 +123,50 @@ function PhraseShape({ notes, active, tone }: { notes: Note[]; active?: number |
 }
 
 export function Companion() {
-  const c = useCompanion();
-  type View = 'companion' | 'engineering' | 'ultra';
+  const desktop = Boolean(window.echoDesktop);
+  const c = useCompanion(desktop);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [looperOpen, setLooperOpen] = useState(false);
+  const [ragasOpen, setRagasOpen] = useState(false);
+  const [review, setReview] = useState<{ listener: ListenerId; sessionId?: string } | null>(null);
+  const latestReview = useLatestReview(desktop);
+  const openAgent = (listener?: ListenerId) => {
+    c.rest();
+    setReview(listener ? { listener, sessionId: latestReview?.id } : null);
+    setRagasOpen(false);
+    setAgentOpen(true);
+  };
+  const openLooper = () => {
+    c.rest();
+    setRagasOpen(false);
+    setLooperOpen(true);
+  };
+  const openRagas = () => {
+    c.rest();
+    setAgentOpen(false);
+    setLooperOpen(false);
+    setRagasOpen(true);
+  };
+  type View = 'companion' | 'engineering' | 'ultra' | 'explore';
   const [view, setViewState] = useState<View>(() => {
     const query = new URLSearchParams(window.location.search);
+    if (query.has('explore')) return 'explore';
     if (query.has('ultra')) return 'ultra';
     if (query.has('engineering')) return 'engineering';
     try { const v = localStorage.getItem('echo-flute-flow:view'); return v === 'engineering' || v === 'ultra' ? v : 'companion'; } catch { return 'companion'; }
   });
   const engineering = view !== 'companion';
+  const [explored, setExplored] = useState(view === 'explore');
   const setView = (value: View) => {
+    if (view === 'explore' && value !== 'explore') c.leaveMusicalWorkspace();
+    if (value === 'explore') setExplored(true);
+    setRagasOpen(false);
     setViewState(value);
     try { localStorage.setItem('echo-flute-flow:view', value); } catch { /* private mode */ }
     const url = new URL(window.location.href);
     url.searchParams.delete('engineering');
     url.searchParams.delete('ultra');
+    url.searchParams.delete('explore');
     if (value !== 'companion') url.searchParams.set(value, '');
     window.history.replaceState(null, '', url);
   };
@@ -235,11 +272,73 @@ export function Companion() {
               </p>
             </div>
 
+            <div className="space-y-2">
+              <label htmlFor="reply-pause" className="text-sm">Pause before reply (ms)</label>
+              <input
+                key={c.settings.replyPauseMs}
+                id="reply-pause"
+                type="number"
+                min={REPLY_PAUSE_MS.min}
+                max={REPLY_PAUSE_MS.max}
+                step={1}
+                defaultValue={c.settings.replyPauseMs}
+                aria-describedby="reply-pause-help"
+                onBlur={(event) => {
+                  const input = event.currentTarget;
+                  const ms = Number.isNaN(input.valueAsNumber)
+                    ? c.settings.replyPauseMs
+                    : normalizeReplyPause(input.valueAsNumber);
+                  input.value = String(ms);
+                  if (ms !== c.settings.replyPauseMs) c.setReplyPauseMs(ms);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+                className="w-full rounded-lg bg-input border border-border px-3 py-2"
+              />
+              <p id="reply-pause-help" className="text-xs text-muted-foreground">
+                For flute. Set 300–60,000 ms. Use a longer pause if rests in your tune trigger a reply.
+              </p>
+            </div>
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm mb-2">Hands-free commands</legend>
+              <label className="flex items-start justify-between gap-4">
+                <span>
+                  <span className="block">Flute commands</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Play short Sa–Pa–Ga at your tuned Sa, then hold Sa for replay, Re for a variation, or lower Dha for Bhupali. Pause to hear the answer.
+                  </span>
+                </span>
+                <Switch checked={c.commands.flute} onCheckedChange={(enabled) => c.setCommandEnabled('flute', enabled)} />
+              </label>
+              <label className="flex items-start justify-between gap-4">
+                <span>
+                  <span className="block">Voice commands</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {c.voice.supported ? 'Between phrases, say “Echo, again”, “Echo, vary”, or “Echo, play Bhupali”. Your browser may process microphone audio online.' : 'This browser does not offer speech recognition. Flute commands are available.'}
+                  </span>
+                </span>
+                <Switch checked={c.commands.voice} disabled={!c.voice.supported} onCheckedChange={(enabled) => c.setCommandEnabled('voice', enabled)} />
+              </label>
+              {c.commands.voice && c.voice.error && <p role="status" className="text-xs text-muted-foreground">{c.voice.error}</p>}
+            </fieldset>
+
             <label className="flex items-start justify-between gap-4 cursor-pointer">
               <span>
-                <span className="block">Echo in your own sound</span>
+                <span className="block">Interrupt Echo with headphones</span>
                 <span className="block text-xs text-muted-foreground">
-                  I replay your breath and tone, shifting notes only for a variation. Off: I answer on my own flute.
+                  In Echo me, play again to take your turn while the reply is sounding. Use headphones to keep the reply out of the microphone.
+                </span>
+              </span>
+              <Switch checked={c.settings.headphoneInterrupt} onCheckedChange={c.setHeadphoneInterrupt} />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 cursor-pointer">
+              <span>
+                <span className="block">Your sound in variations</span>
+                <span className="block text-xs text-muted-foreground">
+                  Use your recorded tone in variations. Off: I answer on my own flute. Echo me always replays your complete captured phrase.
                 </span>
               </span>
               <Switch checked={c.settings.ownVoice} onCheckedChange={c.setOwnVoice} />
@@ -251,7 +350,7 @@ export function Companion() {
             </label>
 
             <label className="flex items-start justify-between gap-4 cursor-pointer">
-              <span><span className="block">Agent reflection</span><span className="block text-xs text-muted-foreground">Let your configured agent suggest an occasional direction. Requires the local bridge. Sends note patterns and preferences, never microphone audio; the agent may use its cloud provider. Playing continues while it thinks.</span></span>
+              <span><span className="block">Agent reflection</span><span className="block text-xs text-muted-foreground">Let your agent suggest an occasional direction. {desktop ? 'Uses the desktop adapter.' : 'Requires the local bridge.'} Shares note patterns and explicit preferences. Playing continues while it thinks.</span></span>
               <Switch checked={c.settings.agentReflection} onCheckedChange={c.setAgentReflection} />
             </label>
             {c.settings.agentReflection && <p role="status" className="text-xs text-muted-foreground">{c.agentState.status === 'unavailable' ? 'Agent unavailable. Our local musical dialogue continues.' : c.agentState.status === 'thinking' ? 'Reflecting on our recent phrases…' : c.agentState.status === 'ready' ? 'A reflection arrived. I’ll consider it for a coming reply.' : 'Ready to ask after a few shared phrases.'}</p>}
@@ -283,7 +382,8 @@ export function Companion() {
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
                 I remember, on this device only, how far our dialogue has come, our last raga, and which breath
-                techniques, recurring patterns and replies you liked we’ve explored — so I can pick up where we left off. Your recordings stay in memory only while we play.
+                techniques, recurring patterns and replies you liked we’ve explored — so I can pick up where we left off.{' '}
+                {desktop ? 'Recent recordings are saved on this device. Review or clear them in Agent Control.' : 'Your recordings stay in memory only while we play.'}
               </p>
               <Button variant="ghost" size="sm" className="px-0 text-muted-foreground hover:text-foreground" disabled={!canConfigure} onClick={c.forget}>
                 Forget our history
@@ -301,19 +401,27 @@ export function Companion() {
   );
 
   return (
-    <main className={engineering ? 'eng-shell' : 'min-h-[100dvh] flex flex-col items-center justify-between gap-10 px-4 py-6 sm:py-10 overflow-hidden'}>
-      <header className={engineering ? 'eng-app-header' : 'w-full max-w-3xl flex flex-wrap items-start justify-between gap-4'}>
-        <div className={engineering ? 'eng-brand' : ''}>
-          {engineering && <span className="eng-brand-mark"><AudioLines size={17} /></span>}
-          <h1 className="font-display text-xl sm:text-2xl text-foreground/90 tracking-wide whitespace-nowrap">Echo Flute Flow</h1>
+    <>
+    {desktop && <AgentControl c={c} open={agentOpen} review={review} onBack={() => setAgentOpen(false)} />}
+    {looperOpen && <LiveLooper onBack={() => setLooperOpen(false)} />}
+    <main hidden={agentOpen || looperOpen} className={engineering || ragasOpen ? 'eng-shell' : 'min-h-[var(--app-height)] flex flex-col items-center justify-between gap-10 px-4 py-6 sm:py-10 overflow-hidden'}>
+      <header className={engineering || ragasOpen ? 'eng-app-header' : 'w-full max-w-3xl flex flex-wrap items-start justify-between gap-4'}>
+        <div className={engineering || ragasOpen ? 'eng-brand' : ''}>
+          {(engineering || ragasOpen) && <span className="eng-brand-mark"><AudioLines size={17} /></span>}
+          <h1 className="font-display text-xl sm:text-2xl text-foreground/90 tracking-wide whitespace-nowrap">Flute Companion</h1>
         </div>
-        <div className={engineering ? "eng-header-actions" : ""}>
+        <div className={engineering || ragasOpen ? "eng-header-actions" : "flex flex-col items-end gap-2 max-w-full"}>
+          {desktop && <SessionListeners session={latestReview} onAsk={openAgent} surface="header" />}
           <div className="eng-mode-switch" role="group" aria-label="App view">
-            <button onClick={() => setView('companion')} aria-pressed={view === 'companion'}><Headphones size={13} />Companion</button>
-            <button onClick={() => setView('engineering')} aria-pressed={view === 'engineering'}><CircuitBoard size={13} />Engineering</button>
-            <button onClick={() => setView('ultra')} aria-pressed={view === 'ultra'}><Microscope size={13} />Ultra</button>
+            <button onClick={() => setView('companion')} aria-pressed={view === 'companion' && !ragasOpen}><Headphones size={13} />Companion</button>
+            <button onClick={() => setView('explore')} aria-pressed={view === 'explore' && !ragasOpen}><PencilLine size={13} />Explore</button>
+            <button onClick={() => setView('engineering')} aria-pressed={view === 'engineering' && !ragasOpen}><CircuitBoard size={13} />Engineering</button>
+            <button onClick={() => setView('ultra')} aria-pressed={view === 'ultra' && !ragasOpen}><Microscope size={13} />Ultra</button>
+            <button onClick={openLooper}><Repeat2 size={13} />Looper</button>
+            {desktop && <button onClick={openRagas} aria-pressed={ragasOpen}><Library size={13} />Ragas</button>}
+            {desktop && <button onClick={() => openAgent()}><MessageSquare size={13} />Agent Control</button>}
           </div>
-          {engineering && controls}
+          {(view !== 'explore' && engineering || ragasOpen) && controls}
         </div>
         {c.raga && !engineering && (
           <p className="text-right text-sm text-moon/80 animate-fade-in max-w-[14rem]">
@@ -324,12 +432,22 @@ export function Companion() {
         )}
       </header>
 
-      {view === 'ultra' ? <UltraEngineering c={c} /> : engineering ? <Engineering c={c} /> : <section className="flex flex-col items-center gap-6 w-full max-w-2xl">
+      {explored && <MusicCursor c={c} visible={view === 'explore' && !ragasOpen && !agentOpen && !looperOpen} />}
+      {ragasOpen ? (
+        <RagaLibrary
+          play={c.playStudy}
+          stop={c.stopStudy}
+          droneOn={c.droneOn}
+          toggleDrone={() => { void c.toggleDrone(); }}
+          saLabel={`${key.key} bansuri`}
+        />
+      ) : view === 'explore' ? null : view === 'ultra' ? <UltraEngineering c={c} /> : engineering ? <Engineering c={c} onOpenLooper={openLooper}
+        stageListeners={desktop && <SessionListeners session={latestReview} onAsk={openAgent} surface="stage" />} /> : <section className="flex flex-col items-center gap-6 w-full max-w-2xl">
         {!beatMode && (
           <div className="text-center space-y-3 mb-4">
             <p className="text-sm text-muted-foreground">A shared sound · play, reflect, discover</p>
             <div role="group" aria-label="How we play" className="flex flex-wrap justify-center gap-2">
-              {([{ id: 'evolve', label: 'Evolve together' }, { id: 'echo', label: 'Echo me' }, { id: 'vary', label: 'Vary a little' }, { id: 'learn', label: 'Guided practice' }] as const).map((style) => (
+              {([{ id: 'evolve', label: 'Play together' }, { id: 'echo', label: 'Echo me' }, { id: 'vary', label: 'Small variation' }, { id: 'raga', label: 'Raga palette' }, { id: 'learn', label: 'Guided practice' }] as const).map((style) => (
                 <Button key={style.id} size="sm" variant="ghost" disabled={!canConfigure}
                   aria-pressed={c.settings.style === style.id} onClick={() => c.setStyle(style.id)}
                   className={cn('rounded-full', c.settings.style === style.id && 'bg-moon/10 text-moon')}>
@@ -400,7 +518,7 @@ export function Companion() {
           <div className="flex flex-wrap justify-center gap-2" aria-label="Listen and repeat">
             {c.settings.style === 'learn' && <Button variant="outline" size="sm" className="rounded-full" disabled={c.phase !== 'listening'} onClick={c.lead}>You lead</Button>}
             <Button variant="ghost" size="sm" disabled={!c.canReplay || c.phase !== 'listening'} onClick={() => c.replay()}>Play it again</Button>
-            <Button variant="ghost" size="sm" disabled={!c.canReplay || c.phase !== 'listening'} onClick={() => c.replay(true)}>Again, slower</Button>
+            <Button variant="ghost" size="sm" disabled={!c.canReplaySlower || c.phase !== 'listening'} onClick={() => c.replay(true)}>Again, slower</Button>
           </div>
         )}
         <EvolutionControls c={c} />
@@ -412,5 +530,6 @@ export function Companion() {
       <p className="sr-only" aria-live="polite">{STATUS[c.phase]}</p>
       {heard && <HeardPanel phrase={c.lastPhrase} onClose={() => setHeard(false)} />}
     </main>
+    </>
   );
 }

@@ -5,6 +5,8 @@ motifs and explicit reaction counts to an ACP agent, which proposes one gesture 
 reply. It does not send microphone audio, raw recordings, arbitrary browser prompts or commands.
 The agent may call its cloud provider; local process execution does not mean offline inference.
 
+The Electron app runs reflection directly when enabled. See [Desktop Agent Control](DESKTOP_AGENT_CONTROL.md) for its setup and archive. The standalone bridge below serves browser development.
+
 ## Run locally
 
 Use Node 22.6+ (tested here with Node 25). Install project dependencies, authenticate the chosen
@@ -16,8 +18,8 @@ npm run agent:bridge
 ```
 
 Open `http://localhost:5180`. In Settings, enable **Agent reflection**. The bridge defaults to
-an installed `codex-acp` executable. It was present on this development machine, but an actual
-provider session has not been used to validate musical output in this change.
+the project’s pinned Codex ACP adapter and existing Codex sign-in. The adapter has answered a
+synthetic prompt. Musical advice still needs a playing review.
 
 For another installed adapter, set its executable, for example:
 
@@ -71,7 +73,7 @@ Claude musical quality, authentication success or provider latency.
 
 - [Official ACP TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk)
 - [SDK client example](https://github.com/agentclientprotocol/typescript-sdk/blob/main/src/examples/client.ts)
-- [Codex ACP adapter](https://github.com/zed-industries/codex-acp)
+- [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp)
 - [Claude Agent ACP adapter](https://github.com/agentclientprotocol/claude-agent-acp)
 
 The project pins the resolved SDK in `package-lock.json`. It uses the default stable ACP v1

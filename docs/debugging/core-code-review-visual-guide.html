@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Flute Flow · Visual Code Review &amp; Bug Atlas</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f2ec;
+    --paper: #ffffff;
+    --soft: #f6f8f6;
+    --ink: #1e2a2f;
+    --muted: #56656c;
+    --line: #d9dfd9;
+    --teal: #1d5c50;
+    --teal-soft: #dff0ea;
+    --saffron: #c2651b;
+    --saffron-soft: #fae7d7;
+    --moon: #2d4c7c;
+    --moon-soft: #e3ebf7;
+    --danger: #a3342a;
+    --danger-soft: #fbe5e2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15.5px/1.55 var(--sans);
+  }
+  main {
+    max-width: 1100px;
+    margin: auto;
+    padding: clamp(1rem, 3.5vw, 3rem);
+  }
+  header {
+    margin-bottom: 1.5rem;
+  }
+  .eyebrow {
+    margin: 0;
+    color: var(--teal);
+    font-weight: 700;
+    font-size: .85rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: .35rem 0 .65rem;
+    font-size: clamp(1.9rem, 4.5vw, 3.1rem);
+    line-height: 1.07;
+    letter-spacing: -.035em;
+  }
+  .lede {
+    max-width: 52rem;
+    margin: 0 0 .9rem;
+    font-size: 1.08rem;
+    color: #324249;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .25rem .7rem;
+    border-radius: 999px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    font-size: .84rem;
+    color: var(--muted);
+  }
+  .badge strong { color: var(--ink); }
+
+  .panel {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: clamp(1rem, 2.5vw, 1.5rem);
+    margin-bottom: 1.15rem;
+  }
+
+  /* Architecture pipeline map */
+  .pipe-title {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .5rem;
+    margin-bottom: .85rem;
+  }
+  .pipe-title h2 { margin: 0; font-size: 1.15rem; }
+  .pipe-hint { font-size: .86rem; color: var(--muted); }
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: .6rem;
+  }
+  .stage {
+    text-align: left;
+    border: 1.5px solid var(--line);
+    background: var(--soft);
+    border-radius: 12px;
+    padding: .7rem .8rem;
+    cursor: pointer;
+    transition: transform .15s ease, border-color .15s ease, background .15s ease;
+    font: inherit;
+    color: inherit;
+  }
+  .stage:hover { transform: translateY(-2px); border-color: #9cb2ab; }
+  .stage[aria-pressed="true"] {
+    background: var(--teal-soft);
+    border-color: var(--teal);
+  }
+  .stage .step-num {
+    display: inline-block;
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--teal);
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+  .stage strong { display: block; font-size: .95rem; margin: .1rem 0; }
+  .stage code {
+    font-family: var(--mono);
+    font-size: .75rem;
+    color: var(--muted);
+    word-break: break-word;
+  }
+  .stage .bugs-pill {
+    display: inline-block;
+    margin-top: .4rem;
+    padding: .1rem .45rem;
+    border-radius: 999px;
+    font-size: .73rem;
+    font-weight: 700;
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  /* Filter bar */
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+    align-items: center;
+    margin: 1.1rem 0 .2rem;
+  }
+  .filter-btn {
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: .35rem .85rem;
+    font: 600 .86rem var(--sans);
+    cursor: pointer;
+  }
+  .filter-btn[aria-pressed="true"] {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .filter-btn:hover { border-color: #8ea09a; }
+
+  /* Bug cards */
+  .bug-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: clamp(1.05rem, 2.8vw, 1.65rem);
+    margin-bottom: 1.15rem;
+  }
+  .bug-card.hidden { display: none; }
+  .bug-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: .75rem;
+    margin-bottom: .75rem;
+  }
+  .bug-id {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    font-size: .78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+  }
+  .sev {
+    padding: .15rem .55rem;
+    border-radius: 999px;
+  }
+  .sev-high { background: var(--danger-soft); color: var(--danger); }
+  .sev-med { background: var(--saffron-soft); color: #8c4108; }
+  .sev-arch { background: var(--moon-soft); color: var(--moon); }
+  .bug-title {
+    margin: .25rem 0 .2rem;
+    font-size: clamp(1.22rem, 2.4vw, 1.48rem);
+    line-height: 1.2;
+    letter-spacing: -.02em;
+  }
+  .metaphor {
+    margin: 0;
+    display: inline-block;
+    padding: .25rem .65rem;
+    border-radius: 8px;
+    background: var(--saffron-soft);
+    color: #7c3b09;
+    font-size: .9rem;
+    font-weight: 600;
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+  }
+  .file-chip {
+    font-family: var(--mono);
+    font-size: .76rem;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: .2rem .5rem;
+    color: #2f434a;
+  }
+
+  .viz-box {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: .9rem 1rem;
+    margin: .9rem 0;
+    overflow-x: auto;
+  }
+  .viz-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: .7rem;
+  }
+  .viz-btn {
+    border: 1px solid #bfc9c4;
+    background: #fff;
+    color: var(--ink);
+    border-radius: 8px;
+    padding: .3rem .7rem;
+    font: 600 .83rem var(--sans);
+    cursor: pointer;
+  }
+  .viz-btn.active {
+    background: var(--teal);
+    color: #fff;
+    border-color: var(--teal);
+  }
+  .viz-btn.warn.active {
+    background: var(--danger);
+    border-color: var(--danger);
+  }
+  .viz-label {
+    font-size: .84rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  svg {
+    width: 100%;
+    min-width: 660px;
+    height: auto;
+    display: block;
+  }
+  svg text { font-family: var(--sans); }
+  .svg-mono { font-family: var(--mono); }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .85rem;
+    margin-top: .75rem;
+  }
+  .box {
+    border-radius: 11px;
+    padding: .75rem .9rem;
+    font-size: .92rem;
+  }
+  .box h4 {
+    margin: 0 0 .35rem;
+    font-size: .82rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+  .box p { margin: 0; }
+  .box-why { background: #fcf7f2; border: 1px solid #efd8c2; }
+  .box-why h4 { color: #8c4108; }
+  .box-fix { background: #f2f8f5; border: 1px solid #c5e0d5; }
+  .box-fix h4 { color: var(--teal); }
+  code.inline {
+    font-family: var(--mono);
+    font-size: .83em;
+    background: rgba(0, 0, 0, .055);
+    padding: .08rem .32rem;
+    border-radius: 4px;
+  }
+
+  /* Matrix table */
+  .matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .9rem;
+  }
+  .matrix th, .matrix td {
+    text-align: left;
+    padding: .55rem .65rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .matrix th {
+    font-size: .78rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+  }
+  .matrix tr:last-child td { border-bottom: 0; }
+
+  .slider-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .85rem;
+    font-weight: 600;
+  }
+  input[type="range"] { accent-color: var(--teal); }
+
+  .callout-note {
+    margin-top: .5rem;
+    font-size: .86rem;
+    color: var(--muted);
+  }
+  footer {
+    margin-top: 1.5rem;
+    font-size: .88rem;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Echo Flute Flow · Code Review Atlas · 6 Dec 2026</p>
+    <h1>Where the companion trips over its own ears &amp; voice</h1>
+    <p class="lede">
+      The core architecture is thoughtfully split between pure Node-testable music/DSP code and an audio-clock React engine.
+      Here are the <strong>8 concrete bugs and edge cases</strong> hiding across that boundary—explained visually so you can spot each cause and fix at a glance.
+    </p>
+    <div class="badges">
+      <span class="badge"><strong>typecheck</strong> ✓ 0 errors</span>
+      <span class="badge"><strong>npm run check</strong> ✓ synthetic DSP/music</span>
+      <span class="badge"><strong>lint</strong> ✓ 0 errors (7 UI warnings)</span>
+      <span class="badge"><strong>real bansuri validation</strong> ⏳ pending fixtures</span>
+    </div>
+  </header>
+
+  <!-- Interactive Core Pipeline Map -->
+  <section class="panel" aria-label="Core pipeline map">
+    <div class="pipe-title">
+      <h2>1. Tap a stage in the core loop to filter its bugs</h2>
+      <span class="pipe-hint">Click a box to isolate its issues, or click again to show all 8</span>
+    </div>
+    <div class="pipeline" id="pipeline">
+      <button class="stage" type="button" data-stage="capture" aria-pressed="false">
+        <span class="step-num">Stage 1 · Audio Thread</span>
+        <strong>Capture &amp; Clock</strong>
+        <code>capture.worklet.js</code>
+        <span class="bugs-pill">Bugs #2, #8</span>
+      </button>
+      <button class="stage" type="button" data-stage="dsp" aria-pressed="false">
+        <span class="step-num">Stage 2 · Pure DSP</span>
+        <strong>YIN &amp; Segmenter</strong>
+        <code>pitch.ts · phrase.ts</code>
+        <span class="bugs-pill">Bugs #1, #5</span>
+      </button>
+      <button class="stage" type="button" data-stage="music" aria-pressed="false">
+        <span class="step-num">Stage 3 · Pure Music</span>
+        <strong>Evolution &amp; Ragawise</strong>
+        <code>evolution.ts · companion.ts</code>
+        <span class="bugs-pill">Bugs #6, #7</span>
+      </button>
+      <button class="stage" type="button" data-stage="voice" aria-pressed="false">
+        <span class="step-num">Stage 4 · Web Audio</span>
+        <strong>Own-Voice &amp; Synth</strong>
+        <code>voice.ts · swara.ts</code>
+        <span class="bugs-pill">Bugs #1, #4</span>
+      </button>
+      <button class="stage" type="button" data-stage="gate" aria-pressed="false">
+        <span class="step-num">Stage 5 · State &amp; Mic</span>
+        <strong>Turn Gate &amp; Commands</strong>
+        <code>useCompanion.ts · useVoiceCommands.ts</code>
+        <span class="bugs-pill">Bugs #2, #3, #7, #8</span>
+      </button>
+    </div>
+
+    <div class="filters" role="group" aria-label="Filter bugs by category">
+      <button class="filter-btn" type="button" data-cat="all" aria-pressed="true">All (8)</button>
+      <button class="filter-btn" type="button" data-cat="pitch" aria-pressed="false">Pitch &amp; Expression (#1, #4, #5)</button>
+      <button class="filter-btn" type="button" data-cat="gate" aria-pressed="false">Mic &amp; Turn Gating (#2, #3, #7)</button>
+      <button class="filter-btn" type="button" data-cat="memory" aria-pressed="false">Dialogue &amp; State (#6, #8)</button>
+    </div>
+  </section>
+
+  <!-- BUG #1 -->
+  <article class="bug-card" data-stages="dsp,voice" data-cats="pitch" id="bug-1">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-high">Bug #1 · High</span><span>Intonation mismatch</span></div>
+        <h3 class="bug-title">Just-Intonation double-shift: playing in tune makes the synth play out of tune</h3>
+        <p class="metaphor">Metaphor: Measuring a plank in metric, then cutting it on an imperial saw.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/audio/phrase.ts#L91,L198</span>
+        <span class="file-chip">src/music/swara.ts#L9-L14</span>
+        <span class="file-chip">src/audio/voice.ts#L126</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="viz-label">Pick a pure Just-Intonation swara you blow:</span>
+        <button class="viz-btn active" type="button" data-swara="komalGa">komal Ga (315.6¢)</button>
+        <button class="viz-btn" type="button" data-swara="shuddhaGa">shuddha Ga (386.3¢)</button>
+        <button class="viz-btn" type="button" data-swara="komalNi">komal Ni (1017.6¢)</button>
+        <button class="viz-btn" type="button" data-swara="komalRe">komal Re (111.7¢)</button>
+        <button class="viz-btn" type="button" id="b1-fix-toggle">Show Fixed (JUST ref)</button>
+      </div>
+      <svg id="svg-b1" viewBox="0 0 880 185" role="img" aria-label="Interactive cents ruler showing double-applied Just Intonation offset"></svg>
+      <p class="callout-note" id="b1-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p><code class="inline">phrase.ts</code> snaps to 12-TET (<code class="inline">Math.round(cents / 100)</code>) and stores <code class="inline">bend = cents - semi * 100</code> whenever <code class="inline">|bend| &gt;= 12¢</code>. Then <code class="inline">semiToHz()</code> plays <code class="inline">JUST[pc(semi)]</code> and <code class="inline">voice.ts</code> adds <code class="inline">n.bend</code> <em>on top</em>—double-applying the 12–18¢ JI offset!</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Compute <code class="inline">bend</code> against the same <code class="inline">JUST</code> cents table used by <code class="inline">semiToHz()</code> (e.g. <code class="inline">Math.round(n.cents - justCents(n.semi))</code>), and update <code class="inline">cents(n)</code> in <code class="inline">useCompanion.ts#L450</code> to match.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #2 -->
+  <article class="bug-card" data-stages="capture,gate" data-cats="gate" id="bug-2">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-high">Bug #2 · High</span><span>Speaker handoff</span></div>
+        <h3 class="bug-title">Turning on the Tanpura drone secretly disables fast speaker handoff</h3>
+        <p class="metaphor">Metaphor: Waiting for the house to go dead silent before opening the door—while leaving a fan running.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/hooks/useCompanion.ts#L625-L631,L833,L1008</span>
+        <span class="file-chip">public/capture.worklet.js#L28-L35</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="viz-label">Simulate room audio graph:</span>
+        <button class="viz-btn active" type="button" id="b2-drone-off">Drone OFF (Handoff works)</button>
+        <button class="viz-btn warn" type="button" id="b2-drone-on">Drone ON (Handoff silently breaks)</button>
+        <button class="viz-btn" type="button" id="b2-fixed">Show Fixed (Pre-drone tap)</button>
+      </div>
+      <svg id="svg-b2" viewBox="0 0 880 210" role="img" aria-label="Audio routing diagram showing drone blocking speaker handoff"></svg>
+      <p class="callout-note" id="b2-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p><code class="inline">toggleDrone</code> connects to <code class="inline">st.out</code> → <code class="inline">st.dryOut</code>, which feeds <code class="inline">capture</code> input 1. Because the tanpura rings continuously above <code class="inline">0.001</code> RMS, <code class="inline">renderActiveAt</code> always equals <code class="inline">now</code>, so <code class="inline">now &gt;= Math.max(replyEnd, renderActiveAt) + 0.1</code> never triggers. Also, <code class="inline">replay()</code> passes <code class="inline">archiveTurn=false</code>, so <code class="inline">interruptibleReplyEnd</code> is <code class="inline">null</code> on manual replays.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Split the output bus into a <strong>reply bus</strong> (tapped by <code class="inline">capture</code> input 1) and a <strong>drone bus</strong> (bypassing <code class="inline">renderActiveAt</code>), and decouple <code class="inline">interruptibleReplyEnd</code> from <code class="inline">archiveTurn</code>.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #3 -->
+  <article class="bug-card" data-stages="gate" data-cats="gate" id="bug-3">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-high">Bug #3 · High</span><span>Hands-free race condition</span></div>
+        <h3 class="bug-title">Saying “Echo, play that again” aborts SpeechRecognition mid-sentence</h3>
+        <p class="metaphor">Metaphor: Slamming the phone down the moment you hear the caller inhale.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/hooks/useCompanion.ts#L545-L549,L728</span>
+        <span class="file-chip">src/hooks/useVoiceCommands.ts#L22-L57</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="viz-label">Watch the race step-by-step:</span>
+        <button class="viz-btn active" type="button" id="b3-buggy">Current Code (Aborts mid-phrase)</button>
+        <button class="viz-btn" type="button" id="b3-fixed">Fixed Flow (Keep active + discard speech buffer)</button>
+      </div>
+      <svg id="svg-b3" viewBox="0 0 880 195" role="img" aria-label="Race condition timeline between SpeechRecognition and flute phase change"></svg>
+      <p class="callout-note" id="b3-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p><code class="inline">useVoiceCommands</code> is only active when <code class="inline">phase === 'listening'</code>. When you speak into the mic, <code class="inline">onWindow</code> sees voiced energy above <code class="inline">-700¢</code>, flips <code class="inline">phase</code> to <code class="inline">'playing'</code>, and React’s cleanup runs <code class="inline">recognition.abort()</code> before <code class="inline">isFinal</code> arrives! It also restarts the recognizer on every flute phrase.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Keep <code class="inline">useVoiceCommands</code> active across <code class="inline">'listening'</code> and <code class="inline">'playing'</code>. When <code class="inline">voiceCommand()</code> matches during <code class="inline">'playing'</code>, clear <code class="inline">frames</code>/<code class="inline">chunks</code> and return to <code class="inline">'listening'</code> before <code class="inline">runCommand()</code>—matching how <code class="inline">fluteCommand</code> works at line 757.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #4 -->
+  <article class="bug-card" data-stages="voice" data-cats="pitch" id="bug-4">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-med">Bug #4 · Medium</span><span>Own-voice timing drift</span></div>
+        <h3 class="bug-title">Pitch-shifting your recorded note stretches the silence after it too</h3>
+        <p class="metaphor">Metaphor: Speeding up a cassette tape to raise a vowel—and accidentally shrinking the pause before the next word.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/hooks/useCompanion.ts#L463-L470</span>
+        <span class="file-chip">src/audio/voice.ts#L324-L356</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="slider-wrap">
+          Pitch turn on Note 1:
+          <input id="b4-shift" type="range" min="-300" max="300" step="100" value="-200">
+          <span id="b4-shift-val">-200¢ (down a step)</span>
+        </span>
+        <button class="viz-btn" type="button" id="b4-fix-toggle">Show Fixed (Cap segment at note end)</button>
+      </div>
+      <svg id="svg-b4" viewBox="0 0 880 175" role="img" aria-label="Audio segment stretching breath pause when pitch shifted"></svg>
+      <p class="callout-note" id="b4-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p>In <code class="inline">soundReply</code>, segment <code class="inline">i</code> spans <code class="inline">from: n.at</code> to <code class="inline">to: next.at!</code>—which includes the entire <code class="inline">restAfter</code> silence! <code class="inline">playOwnVoice</code> sets <code class="inline">playbackRate = 2^(shift/1200)</code>, so a -200¢ turn stretches a 1.5 s breath pause to 1.68 s (and +300¢ shrinks it to 1.26 s).</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>End each pitched segment at <code class="inline">Math.min(next.at!, src.at! + src.dur + 0.05)</code> and advance <code class="inline">t</code> (or insert silence) by the original unscaled gap, so breath pauses keep their exact rhythm.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #5 -->
+  <article class="bug-card" data-stages="dsp" data-cats="pitch" id="bug-5">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-med">Bug #5 · Medium</span><span>DSP &amp; Ornament sensitivity</span></div>
+        <h3 class="bug-title">A 1-cent YIN wobble erases a meend, while every frame re-sorts the whole note</h3>
+        <p class="metaphor">Metaphor: Declaring a staircase isn’t going up because one step has a 1 mm dip—while recounting every step below you on each stride.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/audio/phrase.ts#L105,L153</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="viz-label">Glide path test:</span>
+        <button class="viz-btn active" type="button" id="b5-clean">Clean synthetic glide</button>
+        <button class="viz-btn warn" type="button" id="b5-wobble">Real flute (+2¢ YIN wobble at t4)</button>
+        <button class="viz-btn" type="button" id="b5-tol">With 15¢ noise tolerance</button>
+      </div>
+      <svg id="svg-b5" viewBox="0 0 880 180" role="img" aria-label="Pitch glide frames showing monotonic check failing on 2-cent wobble"></svg>
+      <p class="callout-note" id="b5-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p><strong>1)</strong> Line 153 requires <code class="inline">Math.sign(f.cents - prev.cents) !== -dir</code> on every frame in a glide gap; a single 1¢ dip kills <code class="inline">glide = true</code>. <strong>2)</strong> Line 105 runs <code class="inline">median(run.map(...))</code> (copy + sort) on every single frame, doing ~150k allocations on a 12 s held note.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Allow small frame jitter against <code class="inline">dir</code> (e.g. <code class="inline">(f.cents - prev.cents) * dir &gt;= -15</code>) and track a running median/anchor instead of re-sorting the full prefix on every frame.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #6 -->
+  <article class="bug-card" data-stages="music" data-cats="memory" id="bug-6">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-med">Bug #6 · Medium</span><span>Play together stagnation</span></div>
+        <h3 class="bug-title">Groundhog-Day recall, lockstep similarity, and mixed vote counts</h3>
+        <p class="metaphor">Metaphor: A partner with 24 shared memories who always tells the same favorite story—and forgets your phrase if you add one grace note.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/music/evolution.ts#L96-L109,L138,L161-L168,L206</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <div class="viz-controls">
+        <span class="viz-label">Inspect <code class="inline">evolution.ts</code> bottlenecks:</span>
+        <button class="viz-btn active" type="button" data-b6="similarity">1. Lockstep similarity (0 vs 1)</button>
+        <button class="viz-btn" type="button" data-b6="recall">2. Deterministic Recall &amp; Turn</button>
+        <button class="viz-btn" type="button" data-b6="vote">3. Vote = Visit + Ambiguous Move</button>
+      </div>
+      <svg id="svg-b6" viewBox="0 0 880 185" role="img" aria-label="Motif similarity and deterministic recall diagram"></svg>
+      <p class="callout-note" id="b6-caption"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p><code class="inline">motifSimilarity</code> returns <code class="inline">0</code> whenever <code class="inline">a.length !== b.length</code>. <code class="inline">recall</code> always picks index <code class="inline">[0]</code> (so one liked motif dominates forever) and tags it <code class="inline">move: 'answer'</code>. <code class="inline">turn</code> always picks <code class="inline">neighbours[0]</code> on the penultimate note. And clicking <em>More like this</em> calls <code class="inline">remember()</code>, incrementing <code class="inline">visits++</code>.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Use length-flexible DP/edit similarity for ornaments/pulses, sample/rotate among recalled motifs (and log <code class="inline">move: 'recall'</code>), let <code class="inline">rng</code> pick among nearby turn targets, and keep <code class="inline">liked</code> independent of <code class="inline">visits</code>.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #7 -->
+  <article class="bug-card" data-stages="music,gate" data-cats="gate" id="bug-7">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-high">Bug #7 · High (Backlog P0)</span><span>Silent drop</span></div>
+        <h3 class="bug-title">Short flourishes (&lt; 250 ms) get an answer in Echo me—but dead silence in Play together</h3>
+        <p class="metaphor">Metaphor: Nodding back at a quick “hey!” in one room, and ignoring it completely in the next.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/hooks/useCompanion.ts#L432,L444,L770-L777</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <svg viewBox="0 0 880 155" role="img" aria-label="Comparison of short flourish handling in Echo vs Play together">
+        <rect x="14" y="14" width="852" height="128" rx="10" fill="#ffffff" stroke="#d9dfd9"/>
+        <text x="30" y="42" font-size="13" font-weight="700" fill="#56656c">PLAYER PLAYS A 180 ms ORNAMENTAL FLOURISH (segments into 0–1 short notes)</text>
+
+        <rect x="30" y="56" width="160" height="32" rx="7" fill="#fae7d7" stroke="#c2651b"/>
+        <text x="110" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="#7c3b09">style === 'echo'</text>
+        <path d="M195 72 H245" stroke="#1d5c50" stroke-width="2.5"/>
+        <polygon points="245,67 255,72 245,77" fill="#1d5c50"/>
+        <rect x="260" y="56" width="586" height="32" rx="7" fill="#dff0ea" stroke="#1d5c50"/>
+        <text x="275" y="76" font-size="13" font-weight="600" fill="#1d5c50">Passes line 774 → soundReply() uses literal playRecording() fallback → Companion answers!</text>
+
+        <rect x="30" y="98" width="160" height="32" rx="7" fill="#e3ebf7" stroke="#2d4c7c"/>
+        <text x="110" y="118" text-anchor="middle" font-size="13" font-weight="700" fill="#2d4c7c">style === 'evolve'</text>
+        <path d="M195 114 H245" stroke="#a3342a" stroke-width="2.5"/>
+        <polygon points="245,109 255,114 245,119" fill="#a3342a"/>
+        <rect x="260" y="98" width="586" height="32" rx="7" fill="#fbe5e2" stroke="#a3342a"/>
+        <text x="275" y="118" font-size="13" font-weight="600" fill="#a3342a">Line 774: sum(dur) &lt; 0.25s → rememberTurn() + go('listening') → SILENT DROP (no reply, no whisper)</text>
+      </svg>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p>Fast ornaments or soft pickups split in <code class="inline">segmentNotes</code> into sub-70ms pieces that are dropped. Outside <code class="inline">'echo'</code>, line 774 aborts before <code class="inline">respond()</code>, leaving the player staring at “Your turn” after waiting 2 seconds—even though <code class="inline">setLastPhrase</code> already fired at line 770.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>If a plausible flute capture (voiced energy/clarity above handling-noise floor) yields &lt; 250 ms of stable labels, fall back to a dry recorded mirror in <code class="inline">evolve</code> too—while keeping uncertain notes out of <code class="inline">evolution.motifs</code>.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- BUG #8 -->
+  <article class="bug-card" data-stages="capture,gate" data-cats="memory" id="bug-8">
+    <div class="bug-head">
+      <div>
+        <div class="bug-id"><span class="sev sev-arch">Issue #8 · Architecture</span><span>Ref sync &amp; Coupling</span></div>
+        <h3 class="bug-title">Settings ref lags one render on toggles, while <code class="inline">useCompanion</code> (1,242 lines) owns 6 jobs</h3>
+        <p class="metaphor">Metaphor: Reading yesterday’s sticky note on the fridge while someone is already writing today’s.</p>
+      </div>
+      <div class="files">
+        <span class="file-chip">src/hooks/useCompanion.ts#L182,L1128-L1147</span>
+        <span class="file-chip">src/hooks/useLiveLooper.ts#L135,L151</span>
+      </div>
+    </div>
+
+    <div class="viz-box">
+      <svg viewBox="0 0 880 155" role="img" aria-label="Ref synchronization lag and monolith coupling diagram">
+        <rect x="14" y="14" width="852" height="128" rx="10" fill="#ffffff" stroke="#d9dfd9"/>
+        <text x="30" y="38" font-size="13" font-weight="700" fill="#56656c">SETTER CONSISTENCY IN useCompanion.ts</text>
+        <rect x="30" y="50" width="405" height="36" rx="7" fill="#dff0ea" stroke="#1d5c50"/>
+        <text x="42" y="72" font-size="12.5" font-weight="600" fill="#1d5c50">setMode / setStyle / setSa: updates s.current.settings immediately ✓</text>
+        <rect x="450" y="50" width="396" height="36" rx="7" fill="#fbe5e2" stroke="#a3342a"/>
+        <text x="462" y="72" font-size="12.5" font-weight="600" fill="#a3342a">setOwnVoice / setHeadphoneInterrupt / setShowNotes: waits for render L182 !</text>
+
+        <text x="30" y="108" font-size="13" font-weight="700" fill="#56656c">MODULARITY: 1,242 LINES IN ONE HOOK</text>
+        <rect x="30" y="116" width="160" height="18" rx="4" fill="#e3ebf7"/><text x="110" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#2d4c7c">Worklet &amp; Gate</text>
+        <rect x="196" y="116" width="160" height="18" rx="4" fill="#dff0ea"/><text x="276" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#1d5c50">Turn Router</text>
+        <rect x="362" y="116" width="160" height="18" rx="4" fill="#fae7d7"/><text x="442" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#7c3b09">Reply Renderer</text>
+        <rect x="528" y="116" width="155" height="18" rx="4" fill="#e3ebf7"/><text x="605" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#2d4c7c">Beat Engine</text>
+        <rect x="689" y="116" width="157" height="18" rx="4" fill="#f1ecf8"/><text x="767" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#4f3375">Archive + ACP</text>
+      </svg>
+    </div>
+
+    <div class="two-col">
+      <div class="box box-why">
+        <h4>What happens now</h4>
+        <p>Toggling <code class="inline">ownVoice</code> or <code class="inline">headphoneInterrupt</code> doesn’t update <code class="inline">s.current.settings</code> until React re-renders. Meanwhile <code class="inline">useLiveLooper</code> spins up a second <code class="inline">AudioContext</code> and a 2-input worklet with an unused second input, and <code class="inline">useCompanion</code> mixes pure turn routing with Web Audio &amp; IndexedDB.</p>
+      </div>
+      <div class="box box-fix">
+        <h4>Clean fix</h4>
+        <p>Route all setting writes through one <code class="inline">updateSettings(patch)</code> helper that writes <code class="inline">s.current.settings</code> synchronously, and extract pure turn routing + ACP/archive helpers so the audio-gate state machine can run directly in <code class="inline">npm run check</code>.</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- Summary Action Matrix -->
+  <section class="panel" aria-label="Prioritized fix checklist">
+    <h2 style="margin-top:0">Quick Triage: Where to Strike First</h2>
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Issue</th>
+          <th>Player-visible symptom</th>
+          <th>Fix scope</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1</strong></td>
+          <td>JI vs 12-TET <code class="inline">bend</code> double-offset</td>
+          <td>Synthesized komal/shuddha Ga &amp; Ni reply plays 14–18¢ off</td>
+          <td>Small · <code class="inline">phrase.ts</code> + <code class="inline">swara.ts</code></td>
+        </tr>
+        <tr>
+          <td><strong>2</strong></td>
+          <td>Drone blocks <code class="inline">renderActiveAt</code> handoff</td>
+          <td>With tanpura on, fast speaker handoff never opens early</td>
+          <td>Small · split reply vs drone bus</td>
+        </tr>
+        <tr>
+          <td><strong>3</strong></td>
+          <td>Voice command aborts on <code class="inline">'playing'</code></td>
+          <td>Saying “Echo, play that again” cancels itself mid-sentence</td>
+          <td>Small · <code class="inline">useCompanion.ts</code></td>
+        </tr>
+        <tr>
+          <td><strong>7</strong></td>
+          <td>&lt; 250 ms flourish silently dropped</td>
+          <td>Fast ornaments get ignored in Play together</td>
+          <td>Medium · recorded fallback + guard</td>
+        </tr>
+        <tr>
+          <td><strong>4</strong></td>
+          <td><code class="inline">playOwnVoice</code> warps breath gaps</td>
+          <td>Pitch-turned notes shift timing of later notes</td>
+          <td>Small · cap segment end at <code class="inline">src.dur</code></td>
+        </tr>
+        <tr>
+          <td><strong>5</strong></td>
+          <td>1¢ meend break &amp; O(N²) sort</td>
+          <td>Real-flute slides lose <code class="inline">glide</code>; extra work per frame</td>
+          <td>Small · <code class="inline">phrase.ts</code></td>
+        </tr>
+        <tr>
+          <td><strong>6</strong></td>
+          <td>Stagnant <code class="inline">recall</code> &amp; lockstep similarity</td>
+          <td>Always recalls same motif; misses ornamented returns</td>
+          <td>Medium · <code class="inline">evolution.ts</code></td>
+        </tr>
+        <tr>
+          <td><strong>8</strong></td>
+          <td>Ref lag &amp; 1,242-line <code class="inline">useCompanion</code></td>
+          <td>Harder to unit-test turn gate without browser</td>
+          <td>Refactor · extract pure turn router</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    Built from code inspection and local checks (<code class="inline">typecheck</code>, <code class="inline">check</code>, <code class="inline">lint</code>) on 6 December 2026. No live acoustic session was run.
+  </footer>
+</main>
+
+<script>
+(() => {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, text = '') => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  /* ---------- Filtering (pipeline stages + category pills) ---------- */
+  const cards = [...document.querySelectorAll('.bug-card')];
+  const stageBtns = [...document.querySelectorAll('.stage')];
+  const catBtns = [...document.querySelectorAll('.filter-btn')];
+  let activeStage = null;
+  let activeCat = 'all';
+
+  const applyFilter = () => {
+    for (const card of cards) {
+      const stages = card.dataset.stages.split(',');
+      const cats = card.dataset.cats.split(',');
+      const stageOk = !activeStage || stages.includes(activeStage);
+      const catOk = activeCat === 'all' || cats.includes(activeCat);
+      card.classList.toggle('hidden', !(stageOk && catOk));
+    }
+  };
+
+  stageBtns.forEach((btn) => btn.addEventListener('click', () => {
+    const s = btn.dataset.stage;
+    activeStage = activeStage === s ? null : s;
+    stageBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === activeStage)));
+    applyFilter();
+  }));
+
+  catBtns.forEach((btn) => btn.addEventListener('click', () => {
+    activeCat = btn.dataset.cat;
+    catBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    applyFilter();
+  }));
+
+  /* ---------- Bug #1: Just Intonation double-offset ruler ---------- */
+  const SWARAS = {
+    komalGa:   { name: 'komal Ga (6/5)',  et: 300,  just: 315.64, semi: 3 },
+    shuddhaGa: { name: 'shuddha Ga (5/4)', et: 400,  just: 386.31, semi: 4 },
+    komalNi:   { name: 'komal Ni (9/5)',  et: 1000, just: 1017.60, semi: 10 },
+    komalRe:   { name: 'komal Re (16/15)', et: 100,  just: 111.73, semi: 1 },
+  };
+  let b1Key = 'komalGa';
+  let b1Fixed = false;
+
+  const renderB1 = () => {
+    const s = SWARAS[b1Key];
+    const svg = document.getElementById('svg-b1');
+    svg.replaceChildren();
+    const minC = s.et - 35;
+    const maxC = s.et + 55;
+    const xOf = (c) => 70 + ((c - minC) / (maxC - minC)) * 750;
+
+    svg.appendChild(el('rect', { x: 16, y: 12, width: 848, height: 162, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+    svg.appendChild(el('line', { x1: 60, x2: 830, y1: 102, y2: 102, stroke: '#9db0aa', 'stroke-width': 2 }));
+
+    for (let c = Math.ceil(minC / 10) * 10; c <= maxC; c += 10) {
+      const x = xOf(c);
+      const major = c % 20 === 0;
+      svg.appendChild(el('line', { x1: x, x2: x, y1: major ? 94 : 98, y2: 110, stroke: '#9db0aa' }));
+      if (major) svg.appendChild(el('text', { x, y: 126, 'text-anchor': 'middle', 'font-size': 11, fill: '#56656c' }, `${c}¢`));
+    }
+
+    const etX = xOf(s.et);
+    const justX = xOf(s.just);
+    const etBend = Math.round(s.just - s.et);
+    const synthCents = b1Fixed ? s.just : s.just + etBend;
+    const synthX = xOf(synthCents);
+
+    // 12-TET anchor
+    svg.appendChild(el('line', { x1: etX, x2: etX, y1: 42, y2: 102, stroke: '#7b8a91', 'stroke-dasharray': '4 3' }));
+    svg.appendChild(el('text', { x: etX, y: 34, 'text-anchor': 'middle', 'font-size': 11.5, fill: '#56656c' }, `12-TET (${s.et}¢)`));
+
+    // Played JUST pitch
+    svg.appendChild(el('circle', { cx: justX, cy: 102, r: 7, fill: '#1d5c50' }));
+    svg.appendChild(el('text', { x: justX, y: 152, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: '#1d5c50' },
+      `You blew: ${s.just.toFixed(1)}¢ (pure JUST)`));
+
+    if (!b1Fixed) {
+      const arcMid = (justX + synthX) / 2;
+      svg.appendChild(el('path', {
+        d: `M ${justX} 92 Q ${arcMid} 44 ${synthX} 92`,
+        fill: 'none', stroke: '#a3342a', 'stroke-width': 2.5,
+      }));
+      svg.appendChild(el('text', { x: arcMid, y: 60, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#a3342a' },
+        `+${etBend >= 0 ? etBend : etBend}¢ bend added TWICE!`));
+      svg.appendChild(el('circle', { cx: synthX, cy: 102, r: 7, fill: '#a3342a' }));
+      svg.appendChild(el('text', { x: synthX, y: 80, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#a3342a' },
+        `Synth plays: ${synthCents.toFixed(1)}¢`));
+      document.getElementById('b1-caption').textContent =
+        `${s.name}: phrase.ts labels semi=${s.semi} and bend=${etBend >= 0 ? '+' : ''}${etBend}¢ (relative to ${s.et}¢). Then semiToHz(${s.semi}) ALREADY starts at ${s.just.toFixed(1)}¢ and adds ${etBend}¢ again → ${synthCents.toFixed(1)}¢.`;
+    } else {
+      svg.appendChild(el('circle', { cx: synthX, cy: 102, r: 11, fill: 'none', stroke: '#1d5c50', 'stroke-width': 2.5 }));
+      svg.appendChild(el('text', { x: synthX, y: 76, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: '#1d5c50' },
+        `Fixed: bend = 0¢ → Synth plays ${synthCents.toFixed(1)}¢ ✓`));
+      document.getElementById('b1-caption').textContent =
+        `With JUST reference: ${s.just.toFixed(1)}¢ minus JUST[${s.semi}] (${s.just.toFixed(1)}¢) = 0¢ bend. Your intonation comes back faithful.`;
+    }
+  };
+
+  document.querySelectorAll('[data-swara]').forEach((btn) => btn.addEventListener('click', () => {
+    b1Key = btn.dataset.swara;
+    document.querySelectorAll('[data-swara]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderB1();
+  }));
+  document.getElementById('b1-fix-toggle').addEventListener('click', (e) => {
+    b1Fixed = !b1Fixed;
+    e.currentTarget.classList.toggle('active', b1Fixed);
+    renderB1();
+  });
+  renderB1();
+
+  /* ---------- Bug #2: Drone blocks renderActiveAt ---------- */
+  let b2Mode = 'off';
+  const renderB2 = () => {
+    const svg = document.getElementById('svg-b2');
+    svg.replaceChildren();
+    svg.appendChild(el('rect', { x: 14, y: 10, width: 852, height: 190, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+
+    const box = (x, y, w, h, fill, stroke, title, sub, tc = '#1e2a2f') => {
+      svg.appendChild(el('rect', { x, y, width: w, height: h, rx: 8, fill, stroke, 'stroke-width': 1.5 }));
+      svg.appendChild(el('text', { x: x + w / 2, y: y + 22, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: tc }, title));
+      if (sub) svg.appendChild(el('text', { x: x + w / 2, y: y + 39, 'text-anchor': 'middle', 'font-size': 11, fill: tc }, sub));
+    };
+
+    box(32, 26, 155, 50, '#e3ebf7', '#2d4c7c', 'playRecording()', 'stops at replyEnd', '#2d4c7c');
+    const droneActive = b2Mode !== 'off';
+    box(32, 126, 155, 50, droneActive ? '#fae7d7' : '#f6f8f6', droneActive ? '#c2651b' : '#bfc9c4',
+      'startDrone()', droneActive ? 'continuous > 0.001 RMS' : 'muted / off', droneActive ? '#7c3b09' : '#56656c');
+
+    if (b2Mode === 'fixed') {
+      box(245, 26, 165, 50, '#dff0ea', '#1d5c50', 'replyBus', 'only companion replies', '#1d5c50');
+      box(245, 126, 165, 50, '#f6f8f6', '#56656c', 'droneBus', 'bypasses monitor tap', '#56656c');
+      box(470, 26, 175, 50, '#dff0ea', '#1d5c50', 'capture inputs[1]', 'renderActiveAt stops!', '#1d5c50');
+      box(470, 126, 175, 50, '#e3ebf7', '#2d4c7c', 'ctx.destination', 'speakers hear both', '#2d4c7c');
+      box(690, 56, 155, 86, '#dff0ea', '#1d5c50', 'Handoff Gate', 'Reopens +100 ms ✓', '#1d5c50');
+      svg.appendChild(el('path', { d: 'M187 51 H245 M410 51 H470 M645 51 L690 88', stroke: '#1d5c50', 'stroke-width': 2.5, fill: 'none' }));
+      svg.appendChild(el('path', { d: 'M187 151 H245 M410 151 H470 M327 76 L470 140', stroke: '#2d4c7c', 'stroke-width': 2, fill: 'none' }));
+      document.getElementById('b2-caption').textContent =
+        'Fixed wiring: capture input 1 monitors only replyBus, so the drone keeps singing to the speaker without blinding renderActiveAt.';
+      return;
+    }
+
+    box(255, 68, 175, 62, '#e3ebf7', '#2d4c7c', 'st.out → st.dryOut', 'Shared master mix', '#2d4c7c');
+    box(490, 68, 175, 62, b2Mode === 'on' ? '#fbe5e2' : '#dff0ea', b2Mode === 'on' ? '#a3342a' : '#1d5c50',
+      'capture inputs[1]', b2Mode === 'on' ? 'renderActiveAt = now!' : 'quiet after replyEnd', b2Mode === 'on' ? '#a3342a' : '#1d5c50');
+    box(710, 68, 138, 62, b2Mode === 'on' ? '#fbe5e2' : '#dff0ea', b2Mode === 'on' ? '#a3342a' : '#1d5c50',
+      'Handoff Gate', b2Mode === 'on' ? 'Stuck until +200 ms' : 'Reopens +100 ms ✓', b2Mode === 'on' ? '#a3342a' : '#1d5c50');
+
+    svg.appendChild(el('path', { d: 'M187 51 L255 90', stroke: '#2d4c7c', 'stroke-width': 2.5, fill: 'none' }));
+    svg.appendChild(el('path', { d: 'M187 151 L255 110', stroke: droneActive ? '#c2651b' : '#cbd4d0', 'stroke-width': 2.5, 'stroke-dasharray': droneActive ? '0' : '4 4', fill: 'none' }));
+    svg.appendChild(el('path', { d: 'M430 99 H490 M665 99 H710', stroke: b2Mode === 'on' ? '#a3342a' : '#1d5c50', 'stroke-width': 2.5, fill: 'none' }));
+    document.getElementById('b2-caption').textContent = b2Mode === 'on'
+      ? 'With Drone ON, st.dryOut never drops below RENDER_QUIET_RMS (0.001). renderActiveAt updates every 21 ms hop, silently disabling early speaker handoff.'
+      : 'With Drone OFF, st.dryOut goes quiet right after Echo ends, allowing capture.worklet.js to reopen the gate at +100 ms.';
+  };
+
+  const setB2 = (mode, btnId) => {
+    b2Mode = mode;
+    ['b2-drone-off', 'b2-drone-on', 'b2-fixed'].forEach((id) => document.getElementById(id).classList.toggle('active', id === btnId));
+    renderB2();
+  };
+  document.getElementById('b2-drone-off').addEventListener('click', () => setB2('off', 'b2-drone-off'));
+  document.getElementById('b2-drone-on').addEventListener('click', () => setB2('on', 'b2-drone-on'));
+  document.getElementById('b2-fixed').addEventListener('click', () => setB2('fixed', 'b2-fixed'));
+  renderB2();
+
+  /* ---------- Bug #3: Voice commands race ---------- */
+  let b3Fixed = false;
+  const renderB3 = () => {
+    const svg = document.getElementById('svg-b3');
+    svg.replaceChildren();
+    svg.appendChild(el('rect', { x: 14, y: 12, width: 852, height: 170, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+
+    svg.appendChild(el('text', { x: 28, y: 52, 'font-size': 12.5, 'font-weight': 700, fill: '#56656c' }, 'Player speaks'));
+    svg.appendChild(el('text', { x: 28, y: 98, 'font-size': 12.5, 'font-weight': 700, fill: '#56656c' }, 'onWindow() phase'));
+    svg.appendChild(el('text', { x: 28, y: 144, 'font-size': 12.5, 'font-weight': 700, fill: '#56656c' }, 'useVoiceCommands'));
+
+    // Speech bar
+    svg.appendChild(el('rect', { x: 180, y: 32, width: 420, height: 28, rx: 6, fill: '#fae7d7', stroke: '#c2651b' }));
+    svg.appendChild(el('text', { x: 390, y: 50, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: '#7c3b09' },
+      '“Echo, play that again” (speech energy > gate on, pitch >= -700¢)'));
+
+    // Phase bar
+    svg.appendChild(el('rect', { x: 180, y: 78, width: 110, height: 28, rx: 6, fill: '#dff0ea', stroke: '#1d5c50' }));
+    svg.appendChild(el('text', { x: 235, y: 96, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d5c50' }, 'listening'));
+
+    if (!b3Fixed) {
+      svg.appendChild(el('rect', { x: 295, y: 78, width: 350, height: 28, rx: 6, fill: '#fbe5e2', stroke: '#a3342a' }));
+      svg.appendChild(el('text', { x: 470, y: 96, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#a3342a' },
+        'flips to playing! (line 728)'));
+      svg.appendChild(el('rect', { x: 180, y: 124, width: 110, height: 28, rx: 6, fill: '#dff0ea', stroke: '#1d5c50' }));
+      svg.appendChild(el('text', { x: 235, y: 142, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d5c50' }, 'active'));
+      svg.appendChild(el('rect', { x: 295, y: 124, width: 550, height: 28, rx: 6, fill: '#fbe5e2', stroke: '#a3342a' }));
+      svg.appendChild(el('text', { x: 570, y: 142, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#a3342a' },
+        'phase !== "listening" → recognition.abort() before isFinal arrives!'));
+      svg.appendChild(el('line', { x1: 293, x2: 293, y1: 26, y2: 162, stroke: '#a3342a', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+      document.getElementById('b3-caption').textContent =
+        'Because active = (phase === "listening"), any spoken command whose pitch crosses -700¢ triggers "playing" and immediately aborts SpeechRecognition.';
+    } else {
+      svg.appendChild(el('rect', { x: 295, y: 78, width: 305, height: 28, rx: 6, fill: '#e3ebf7', stroke: '#2d4c7c' }));
+      svg.appendChild(el('text', { x: 447, y: 96, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: '#2d4c7c' },
+        'playing (buffer cleared on match)'));
+      svg.appendChild(el('rect', { x: 605, y: 78, width: 240, height: 28, rx: 6, fill: '#dff0ea', stroke: '#1d5c50' }));
+      svg.appendChild(el('text', { x: 725, y: 96, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d5c50' },
+        'runCommand("again") ✓'));
+      svg.appendChild(el('rect', { x: 180, y: 124, width: 420, height: 28, rx: 6, fill: '#dff0ea', stroke: '#1d5c50' }));
+      svg.appendChild(el('text', { x: 390, y: 142, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d5c50' },
+        'active across listening + playing → isFinal delivered cleanly ✓'));
+      document.getElementById('b3-caption').textContent =
+        'Fixed: keep SpeechRecognition running across listening & playing, and discard any speech-captured flute frames when a voice command matches.';
+    }
+  };
+  document.getElementById('b3-buggy').addEventListener('click', () => {
+    b3Fixed = false;
+    document.getElementById('b3-buggy').classList.add('active');
+    document.getElementById('b3-fixed').classList.remove('active');
+    renderB3();
+  });
+  document.getElementById('b3-fixed').addEventListener('click', () => {
+    b3Fixed = true;
+    document.getElementById('b3-fixed').classList.add('active');
+    document.getElementById('b3-buggy').classList.remove('active');
+    renderB3();
+  });
+  renderB3();
+
+  /* ---------- Bug #4: playbackRate stretches restAfter ---------- */
+  let b4Shift = -200;
+  let b4Fixed = false;
+  const renderB4 = () => {
+    const rate = Math.pow(2, b4Shift / 1200);
+    document.getElementById('b4-shift-val').textContent = `${b4Shift >= 0 ? '+' : ''}${b4Shift}¢ (${rate.toFixed(2)}× rate)`;
+    const svg = document.getElementById('svg-b4');
+    svg.replaceChildren();
+    svg.appendChild(el('rect', { x: 14, y: 12, width: 852, height: 152, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+
+    const pxPerSec = 240;
+    const x0 = 155;
+    const n1Dur = 0.45;
+    const restDur = 1.4;
+    const n2Dur = 0.45;
+
+    // Original
+    svg.appendChild(el('text', { x: 28, y: 54, 'font-size': 12.5, 'font-weight': 700, fill: '#56656c' }, 'Original timing'));
+    svg.appendChild(el('rect', { x: x0, y: 36, width: n1Dur * pxPerSec, height: 26, rx: 5, fill: '#c2651b' }));
+    svg.appendChild(el('text', { x: x0 + (n1Dur * pxPerSec) / 2, y: 53, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#fff' }, 'Note 1 (0.45s)'));
+    svg.appendChild(el('rect', { x: x0 + n1Dur * pxPerSec, y: 36, width: restDur * pxPerSec, height: 26, rx: 5, fill: '#f0f3f1', stroke: '#cbd4d0', 'stroke-dasharray': '3 3' }));
+    svg.appendChild(el('text', { x: x0 + (n1Dur + restDur / 2) * pxPerSec, y: 53, 'text-anchor': 'middle', 'font-size': 11.5, fill: '#56656c' }, 'Breath rest (1.40s)'));
+    const origN2X = x0 + (n1Dur + restDur) * pxPerSec;
+    svg.appendChild(el('rect', { x: origN2X, y: 36, width: n2Dur * pxPerSec, height: 26, rx: 5, fill: '#c2651b' }));
+    svg.appendChild(el('text', { x: origN2X + (n2Dur * pxPerSec) / 2, y: 53, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#fff' }, 'Note 2'));
+
+    // Playback
+    svg.appendChild(el('text', { x: 28, y: 112, 'font-size': 12.5, 'font-weight': 700, fill: '#56656c' }, b4Fixed ? 'Fixed reply' : 'Buggy reply'));
+    const outN1 = n1Dur / rate;
+    const outRest = b4Fixed ? restDur : restDur / rate;
+    const restColor = b4Fixed ? '#dff0ea' : b4Shift === 0 ? '#f0f3f1' : '#fbe5e2';
+    const restStroke = b4Fixed ? '#1d5c50' : b4Shift === 0 ? '#cbd4d0' : '#a3342a';
+    const restText = b4Fixed ? '#1d5c50' : b4Shift === 0 ? '#56656c' : '#a3342a';
+
+    svg.appendChild(el('rect', { x: x0, y: 94, width: outN1 * pxPerSec, height: 26, rx: 5, fill: '#2d4c7c' }));
+    svg.appendChild(el('text', { x: x0 + (outN1 * pxPerSec) / 2, y: 111, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#fff' }, `Note 1 (${outN1.toFixed(2)}s)`));
+    svg.appendChild(el('rect', { x: x0 + outN1 * pxPerSec, y: 94, width: outRest * pxPerSec, height: 26, rx: 5, fill: restColor, stroke: restStroke }));
+    svg.appendChild(el('text', { x: x0 + (outN1 + outRest / 2) * pxPerSec, y: 111, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: restText },
+      `${b4Fixed ? 'Rest kept' : 'Rest scaled'}: ${outRest.toFixed(2)}s`));
+    const newN2X = x0 + (outN1 + outRest) * pxPerSec;
+    svg.appendChild(el('rect', { x: newN2X, y: 94, width: n2Dur * pxPerSec, height: 26, rx: 5, fill: '#2d4c7c' }));
+    svg.appendChild(el('text', { x: newN2X + (n2Dur * pxPerSec) / 2, y: 111, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, fill: '#fff' }, 'Note 2'));
+
+    const driftMs = Math.round((outN1 + outRest - (n1Dur + restDur)) * 1000);
+    svg.appendChild(el('line', { x1: origN2X, x2: origN2X, y1: 64, y2: 138, stroke: '#56656c', 'stroke-dasharray': '3 3' }));
+    svg.appendChild(el('text', { x: Math.max(x0, newN2X), y: 146, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: b4Fixed ? '#1d5c50' : '#a3342a' },
+      `Note 2 drift: ${driftMs >= 0 ? '+' : ''}${driftMs} ms`));
+    document.getElementById('b4-caption').textContent = b4Fixed
+      ? 'With segment end capped at src.at + src.dur, the 1.40 s breath gap is never stretched by playbackRate.'
+      : `At ${b4Shift}¢, playbackRate scales both Note 1 AND the 1.40 s pause to ${outRest.toFixed(2)} s, shifting Note 2 by ${driftMs} ms.`;
+  };
+  document.getElementById('b4-shift').addEventListener('input', (e) => { b4Shift = Number(e.target.value); renderB4(); });
+  document.getElementById('b4-fix-toggle').addEventListener('click', (e) => {
+    b4Fixed = !b4Fixed;
+    e.currentTarget.classList.toggle('active', b4Fixed);
+    renderB4();
+  });
+  renderB4();
+
+  /* ---------- Bug #5: Meend monotonic check ---------- */
+  let b5Mode = 'clean';
+  const renderB5 = () => {
+    const svg = document.getElementById('svg-b5');
+    svg.replaceChildren();
+    svg.appendChild(el('rect', { x: 14, y: 12, width: 852, height: 156, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+
+    const pts = b5Mode === 'clean'
+      ? [0, 80, 175, 270, 360, 440, 500]
+      : [0, 80, 175, 250, 248, 360, 500];
+    const xAt = (i) => 95 + i * 112;
+    const yAt = (c) => 136 - (c / 520) * 98;
+
+    svg.appendChild(el('text', { x: 30, y: 38, 'font-size': 12, fill: '#56656c' }, 'Pa (500¢)'));
+    svg.appendChild(el('text', { x: 30, y: 140, 'font-size': 12, fill: '#56656c' }, 'Sa (0¢)'));
+
+    let d = '';
+    pts.forEach((c, i) => { d += `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(c)} `; });
+    const pass = b5Mode !== 'wobble';
+    svg.appendChild(el('path', { d, fill: 'none', stroke: pass ? '#1d5c50' : '#a3342a', 'stroke-width': 3 }));
+
+    pts.forEach((c, i) => {
+      const bad = b5Mode === 'wobble' && i === 4;
+      const tolOk = b5Mode === 'tol' && i === 4;
+      svg.appendChild(el('circle', { cx: xAt(i), cy: yAt(c), r: bad || tolOk ? 8 : 5.5, fill: bad ? '#a3342a' : tolOk ? '#c2651b' : '#1d5c50' }));
+      svg.appendChild(el('text', { x: xAt(i), y: yAt(c) - 12, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': bad ? 700 : 500, fill: bad ? '#a3342a' : '#2f434a' }, `${c}¢`));
+    });
+
+    svg.appendChild(el('text', { x: 840, y: 38, 'text-anchor': 'end', 'font-size': 13, 'font-weight': 700, fill: pass ? '#1d5c50' : '#a3342a' },
+      pass ? 'Result: glide = true ✓' : 'Result: glide = false ✗ (250 → 248 = -2¢!)'));
+    document.getElementById('b5-caption').textContent = b5Mode === 'wobble'
+      ? 'A 2-cent YIN wobble at frame 4 flips Math.sign(-2) === -dir, causing every() to return false and drop the entire meend.'
+      : b5Mode === 'tol'
+        ? 'Allowing a 15¢ anti-direction noise margin ignores the 2¢ YIN wobble while still rejecting real pitch reversals.'
+        : 'Synthetic test frames ascend monotonically, so phrase.ts check passes—hiding real-microphone YIN jitter.';
+  };
+  const setB5 = (m, id) => {
+    b5Mode = m;
+    ['b5-clean', 'b5-wobble', 'b5-tol'].forEach((k) => document.getElementById(k).classList.toggle('active', k === id));
+    renderB5();
+  };
+  document.getElementById('b5-clean').addEventListener('click', () => setB5('clean', 'b5-clean'));
+  document.getElementById('b5-wobble').addEventListener('click', () => setB5('wobble', 'b5-wobble'));
+  document.getElementById('b5-tol').addEventListener('click', () => setB5('tol', 'b5-tol'));
+  renderB5();
+
+  /* ---------- Bug #6: Evolution stagnation ---------- */
+  let b6Tab = 'similarity';
+  const renderB6 = () => {
+    const svg = document.getElementById('svg-b6');
+    svg.replaceChildren();
+    svg.appendChild(el('rect', { x: 14, y: 12, width: 852, height: 162, rx: 10, fill: '#fff', stroke: '#d9dfd9' }));
+
+    if (b6Tab === 'similarity') {
+      svg.appendChild(el('text', { x: 30, y: 40, 'font-size': 13, 'font-weight': 700, fill: '#56656c' }, 'motifSimilarity(a, b) — line 97: if (a.length !== b.length) return 0'));
+      svg.appendChild(el('rect', { x: 30, y: 56, width: 250, height: 42, rx: 8, fill: '#dff0ea', stroke: '#1d5c50' }));
+      svg.appendChild(el('text', { x: 155, y: 82, 'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 700, fill: '#1d5c50' }, 'Phrase A:  Sa · Re · Ga'));
+      svg.appendChild(el('rect', { x: 30, y: 112, width: 320, height: 42, rx: 8, fill: '#fbe5e2', stroke: '#a3342a' }));
+      svg.appendChild(el('text', { x: 190, y: 138, 'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 700, fill: '#a3342a' }, 'Phrase B:  Sa · Re · (kan Ma) · Ga'));
+      svg.appendChild(el('rect', { x: 400, y: 74, width: 440, height: 56, rx: 9, fill: '#fcf7f2', stroke: '#efd8c2' }));
+      svg.appendChild(el('text', { x: 620, y: 98, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, fill: '#a3342a' }, 'Similarity = 0.00  (treated as strangers!)'));
+      svg.appendChild(el('text', { x: 620, y: 118, 'text-anchor': 'middle', 'font-size': 12, fill: '#56656c' }, 'Meanwhile: 350ms whisper vs 1.4s shout of [Sa,Re,Ga] → 1.00'));
+      document.getElementById('b6-caption').textContent = 'Adding a single grace note or breath split breaks motif family recognition completely.';
+    } else if (b6Tab === 'recall') {
+      svg.appendChild(el('text', { x: 30, y: 40, 'font-size': 13, 'font-weight': 700, fill: '#56656c' }, 'evolveTurn() line 168: .sort((a,b) => (b.liked*4 + b.visits) - ...)[0]'));
+      const cards = [
+        { name: 'Motif #1', score: 'score 9 (liked 2, visits 1)', win: true },
+        { name: 'Motif #4', score: 'score 7 (liked 1, visits 3)', win: false },
+        { name: 'Motif #9', score: 'score 5 (liked 1, visits 1)', win: false },
+      ];
+      cards.forEach((c, i) => {
+        const x = 30 + i * 276;
+        svg.appendChild(el('rect', { x, y: 58, width: 256, height: 90, rx: 9, fill: c.win ? '#fae7d7' : '#f6f8f6', stroke: c.win ? '#c2651b' : '#d9dfd9' }));
+        svg.appendChild(el('text', { x: x + 16, y: 84, 'font-size': 14, 'font-weight': 700, fill: c.win ? '#7c3b09' : '#1e2a2f' }, c.name));
+        svg.appendChild(el('text', { x: x + 16, y: 106, 'font-size': 12, fill: '#56656c' }, c.score));
+        svg.appendChild(el('text', { x: x + 16, y: 132, 'font-size': 12, 'font-weight': 700, fill: c.win ? '#a3342a' : '#56656c' },
+          c.win ? 'Picked 100% of recalls forever' : 'Never recalled while #1 sits on top'));
+      });
+      document.getElementById('b6-caption').textContent = 'Because recall always reads sorted[0] and turn always picks neighbours[0] on note length-2, Play together repeats the exact same choices.';
+    } else {
+      svg.appendChild(el('text', { x: 30, y: 40, 'font-size': 13, 'font-weight': 700, fill: '#56656c' }, 'reactToEvolution(more) → remember(m, notes, "together", true)'));
+      svg.appendChild(el('rect', { x: 30, y: 60, width: 380, height: 84, rx: 9, fill: '#fbe5e2', stroke: '#a3342a' }));
+      svg.appendChild(el('text', { x: 46, y: 88, 'font-size': 13.5, 'font-weight': 700, fill: '#a3342a' }, 'Explicit vote increments visits++ (line 116)'));
+      svg.appendChild(el('text', { x: 46, y: 112, 'font-size': 12, fill: '#56656c' }, '1 played phrase + 1 "More like this" click = visits: 2'));
+      svg.appendChild(el('text', { x: 46, y: 130, 'font-size': 12, fill: '#56656c' }, 'Conflates player repetition with button feedback'));
+
+      svg.appendChild(el('rect', { x: 440, y: 60, width: 406, height: 84, rx: 9, fill: '#e3ebf7', stroke: '#2d4c7c' }));
+      svg.appendChild(el('text', { x: 456, y: 88, 'font-size': 13.5, 'font-weight': 700, fill: '#2d4c7c' }, 'recall emits move: "answer" (line 206)'));
+      svg.appendChild(el('text', { x: 456, y: 112, 'font-size': 12, fill: '#56656c' }, 'Same archive label as sawal-jawab "answer"'));
+      svg.appendChild(el('text', { x: 456, y: 130, 'font-size': 12, fill: '#56656c' }, 'Makes offline session analysis ambiguous'));
+      document.getElementById('b6-caption').textContent = 'Separating occurrence counts from explicit likes and using move: "recall" keeps evidence clean.';
+    }
+  };
+  document.querySelectorAll('[data-b6]').forEach((btn) => btn.addEventListener('click', () => {
+    b6Tab = btn.dataset.b6;
+    document.querySelectorAll('[data-b6]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderB6();
+  }));
+  renderB6();
+})();
+</script>
+</body>
+</html>

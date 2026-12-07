@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo reply gate cuts off the next phrase · Flute Companion</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #202b31; background: #f4f3ef; }
+  body { margin: 0; }
+  main { max-width: 1050px; margin: auto; padding: clamp(1rem, 4vw, 3.5rem); }
+  header { max-width: 48rem; margin-bottom: 1.8rem; }
+  .project { color: #4d655d; font-weight: 650; }
+  h1 { font-size: clamp(2rem, 5vw, 3.65rem); line-height: 1.06; letter-spacing: -.04em; margin: .5rem 0 1rem; }
+  h2 { margin: 0 0 .55rem; font-size: 1.3rem; }
+  p { margin: 0 0 .7rem; }
+  .lede { font-size: 1.16rem; }
+  .meta, figcaption { color: #526067; font-size: .91rem; }
+  section, figure { background: #fff; border: 1px solid #d9dedb; border-radius: 16px; padding: clamp(1rem, 3vw, 1.6rem); margin: 0 0 1rem; }
+  .chart { overflow-x: auto; }
+  svg { width: 100%; min-width: 720px; height: auto; display: block; }
+  svg text { font-family: system-ui, sans-serif; }
+  .axis { fill: #56646b; font-size: 13px; }
+  .row { fill: #27383d; font-weight: 650; font-size: 14px; }
+  .mark { font-size: 13px; font-weight: 650; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+  ol { padding-left: 1.35rem; margin: .5rem 0 0; }
+  li + li { margin-top: .4rem; }
+  .status { border-left: 5px solid #377466; }
+  .status h2 { color: #1c5145; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; padding: 0; list-style: none; }
+  .steps li { margin: 0; padding: .8rem; background: #f3f7f5; border-radius: 9px; }
+  .steps strong { display: block; margin-bottom: .25rem; }
+  h3 { margin: 1.1rem 0 .35rem; font-size: 1.05rem; }
+  footer { font-size: .91rem; color: #526067; }
+  a { color: #185448; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="project">Flute Companion · Debugging case study</p>
+    <h1>Echo reply gate cuts off the next phrase</h1>
+    <p class="lede">The original Echo replayed the quiet at the end of a turn and kept the mic detector closed through the next pickup. The current build trims that quiet and can hand control back sooner on speakers.</p>
+    <p class="meta">Case study from 6 December 2026 · Original take at 15:51 IST · Follow-up at 17:40 IST</p>
+  </header>
+  <section class="status">
+    <h2>Current status</h2>
+    <p><strong>Speaker handoff is implemented and passed simulated leakage tests.</strong> Echo plays the trimmed flute recording through the dry master output. A silent tap of the mixed output lets the detector reopen early after playback when both the output and mic have settled.</p>
+    <p>The player reported that the preceding build felt much better through speakers and that headphones felt less natural. The adaptive speaker handoff still needs a fresh bansuri take in the room.</p>
+  </section>
+  <figure>
+    <h2>How Echo hands back your turn now</h2>
+    <div class="chart" tabindex="0" aria-label="Scrollable current speaker handoff diagram">
+      <svg viewBox="0 0 970 248" role="img" aria-labelledby="speaker-title speaker-desc">
+        <title id="speaker-title">Early speaker handoff and fixed guard fallback</title>
+        <desc id="speaker-desc">The player finishes a phrase and the app waits for the selected pause before starting the trimmed Echo. After it ends, the fixed guard is 200 milliseconds. When the master mix has been quiet for 100 milliseconds after the scheduled end and the microphone window is also quiet, detection can resume at the next qualifying hop. Otherwise it waits for the 200 millisecond fallback.</desc>
+        <rect x="190" y="34" width="750" height="170" rx="8" fill="#f6f8f7"/>
+        <g stroke="#cad8d2" stroke-dasharray="4 4">
+          <path d="M608 34V204 M718 34V204 M828 34V204"/>
+        </g>
+        <g class="axis" text-anchor="middle">
+          <text x="608" y="22">Reply ends</text>
+          <text x="718" y="22">+100 ms</text>
+          <text x="828" y="22">+200 ms</text>
+        </g>
+        <text x="14" y="69" class="row">What you hear</text>
+        <rect x="196" y="49" width="170" height="30" rx="5" fill="#e4e9f1"/>
+        <text x="208" y="69" class="mark" fill="#33445f">Pause before reply</text>
+        <rect x="366" y="49" width="242" height="30" rx="5" fill="#354b6c"/>
+        <text x="379" y="69" class="mark" fill="white">Trimmed dry Echo</text>
+        <text x="14" y="121" class="row">Output and mic quiet</text>
+        <rect x="366" y="101" width="352" height="30" rx="5" fill="#eed4c3"/>
+        <text x="379" y="121" class="mark" fill="#703b23">Gated</text>
+        <rect x="718" y="101" width="214" height="30" rx="5" fill="#cae4dc"/>
+        <text x="730" y="121" class="mark" fill="#1c5145">Listening can resume</text>
+        <text x="14" y="173" class="row">Still audible</text>
+        <rect x="366" y="153" width="462" height="30" rx="5" fill="#eed4c3"/>
+        <text x="379" y="173" class="mark" fill="#703b23">Gated through the fixed guard</text>
+        <rect x="828" y="153" width="104" height="30" rx="5" fill="#cae4dc"/>
+        <text x="839" y="173" class="mark" fill="#1c5145">Listening</text>
+        <text x="565" y="229" text-anchor="middle" class="axis">Schematic. Timing after the scheduled reply is shown relative to its end.</text>
+      </svg>
+    </div>
+    <figcaption>The shortened guard is available on automatic literal replies with headphone interruption off. A capture hop must arrive at least 100 ms after both the scheduled end and the last audible master output, with a quiet mic window. A drone or room tail can keep the usual 200 ms guard in effect.</figcaption>
+    <ol class="steps">
+      <li><strong>Finish your phrase</strong> The pause defaults to 2,000 ms and can be set from 300 to 60,000 ms in 1 ms steps.</li>
+      <li><strong>Hear the trimmed Echo</strong> Waveform level locates the quiet ending. A short release margin preserves the tail of the note.</li>
+      <li><strong>Check the speaker mix</strong> The capture worklet reads the actual mixed output on the audio clock. The tap adds no audible marker.</li>
+      <li><strong>Pick up the next phrase</strong> Once the gate opens, the existing pre-roll holds recent mic audio as the detector listens for the next attack. The full-session WAV records through every phase.</li>
+    </ol>
+  </figure>
+  <figure>
+    <h2>Where the second phrase went in the original take</h2>
+    <div class="chart" tabindex="0" aria-label="Scrollable recording timeline">
+      <svg viewBox="0 0 970 310" role="img" aria-labelledby="timeline-title timeline-desc">
+        <title id="timeline-title">Reply gate and second phrase on the full-session audio timeline</title>
+        <desc id="timeline-desc">The first Echo begins at about 11.61 seconds and becomes quiet around 14 seconds. The reply gate stays closed until 16.97 seconds. The player begins a seven-note phrase at 14.65 seconds, while the gate is closed. Only the end of the final note is available to the live detector after the gate reopens.</desc>
+        <rect x="192" y="48" width="748" height="213" rx="6" fill="#f6f8f7"/>
+        <path d="M239 49V262 M355 49V262 M472 49V262 M589 49V262 M706 49V262 M823 49V262 M940 49V262" stroke="#d8e1dd"/>
+        <text x="12" y="85" class="row">First Echo</text>
+        <text x="12" y="133" class="row">Live detector</text>
+        <text x="12" y="181" class="row">Second phrase in mic</text>
+        <text x="12" y="229" class="row">Second turn saved</text>
+        <rect x="193" y="65" width="274" height="29" rx="5" fill="#354b6c"/>
+        <text x="206" y="84" class="mark" fill="white">Audible reply</text>
+        <rect x="467" y="65" width="259" height="29" fill="#e4e9f1"/>
+        <text x="483" y="84" class="mark" fill="#33445f">Trailing quiet in the replay</text>
+        <rect x="726" y="65" width="93" height="29" rx="5" fill="#d5deeb"/>
+        <text x="732" y="84" class="mark" fill="#33445f">800 ms guard</text>
+        <rect x="193" y="113" width="626" height="29" rx="5" fill="#eed4c3"/>
+        <text x="206" y="132" class="mark" fill="#703b23">Gated</text>
+        <rect x="819" y="113" width="121" height="29" rx="5" fill="#cae4dc"/>
+        <text x="830" y="132" class="mark" fill="#1c5145">Listening</text>
+        <g fill="#377466">
+          <rect x="548" y="161" width="40" height="29" rx="4"/>
+          <rect x="590" y="161" width="28" height="29" rx="4"/>
+          <rect x="620" y="161" width="10" height="29" rx="3"/>
+          <rect x="632" y="161" width="27" height="29" rx="4"/>
+          <rect x="665" y="161" width="10" height="29" rx="3"/>
+          <rect x="683" y="161" width="17" height="29" rx="3"/>
+          <rect x="706" y="161" width="157" height="29" rx="4"/>
+        </g>
+        <text x="716" y="180" class="mark" fill="white">Final note</text>
+        <rect x="821" y="209" width="42" height="29" rx="4" fill="#377466"/>
+        <path d="M819 48V261" stroke="#206052" stroke-width="2" stroke-dasharray="4 4"/>
+        <text x="813" y="32" text-anchor="end" class="mark" fill="#1c5145">Gate opens ≈ 16.97 s</text>
+        <path d="M548 191V251" stroke="#703b23" stroke-width="1.5"/>
+        <text x="542" y="246" text-anchor="end" class="mark" fill="#703b23">Phrase starts ≈ 14.65 s</text>
+        <g class="axis" text-anchor="middle">
+          <text x="239" y="279">12 s</text><text x="355" y="279">13 s</text><text x="472" y="279">14 s</text>
+          <text x="589" y="279">15 s</text><text x="706" y="279">16 s</text><text x="823" y="279">17 s</text><text x="940" y="279">18 s</text>
+          <text x="565" y="302">Time since the start of the full-session WAV</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Both per-turn mic clips were located in the continuous WAV by matching PCM samples. Reply and gate times are estimated from those alignments, the playback schedule, and the archived reply length. Note bars show the default detector’s offline analysis of the complete second phrase.</figcaption>
+  </figure>
+  <div class="grid">
+    <section>
+      <h2>Original root cause</h2>
+      <ol>
+        <li>The app waited roughly two seconds without a detectable flute tone before ending a phrase.</li>
+        <li>The replay included that trailing wait.</li>
+        <li>The detector stayed gated during playback and the 800 ms feedback guard.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>What the original recording showed</h2>
+      <ol>
+        <li>The full-session WAV contains the second phrase from around <strong>14.65 s</strong>.</li>
+        <li>The saved second-turn WAV starts at <strong>16.98 s</strong>, partway through the final note.</li>
+        <li>The default detector found <strong>seven notes offline</strong> from the full phrase. Live detection logged <strong>one</strong>.</li>
+      </ol>
+    </section>
+  </div>
+  <section>
+    <h2>What the fixes have verified so far</h2>
+    <h3>Offline replay of the original take</h3>
+    <p>With the trim and fixed 200 ms guard, the reconstructed gate opens at <strong>14.49 s</strong>, about <strong>160 ms</strong> before the pickup at <strong>14.65 s</strong>. The detector recovers <strong>all seven notes</strong> in this replay. The estimate uses the original recorded mic signal.</p>
+    <h3>Short notes in the later real take</h3>
+    <p>Four single-note turns with detected durations of <strong>107–235 ms</strong> received replies. Around <strong>92.52 s</strong>, a pickup was already in the full-session WAV, but the turn clip began at <strong>92.69 s</strong>, about <strong>170 ms</strong> later. The endpoint pause contributed to slow replies, and the gate could still clip the next entry.</p>
+    <h3>Simulated speaker handoff</h3>
+    <p>The browser test loops the actual output mix back into the mic with <strong>45 ms</strong> of delay and attenuation. Playback leakage alone starts zero new turns. A <strong>90 ms</strong> pickup starting about <strong>155 ms</strong> after the reply retains its attack, where the fixed 200 ms guard would normally cut into it. The full browser suite and Electron archive check passed.</p>
+  </section>
+  <div class="grid">
+    <section>
+      <h2>Optional headphone experiment</h2>
+      <p>With <strong>Interrupt Echo with headphones</strong> on, the mic fills the existing roughly <strong>170 ms</strong> pre-roll during a literal reply. Two consecutive voiced hops confirm a new entry. Echo fades and the next turn includes the first qualifying frame and its lead-in. This passed a synthetic pickup test.</p>
+    </section>
+    <section>
+      <h2>Next speaker take</h2>
+      <ol>
+        <li>Choose <strong>Echo me</strong> with headphone interruption off. Try a <strong>300 ms</strong> pause for quick exchanges.</li>
+        <li>Let one reply finish without playing. Check for zero extra turns.</li>
+        <li>Play a short note as the next reply finishes. Align the full-session mic WAV with the turn WAV and check the attack. Record separately whether it felt natural.</li>
+      </ol>
+      <p>The speaker fix covers the handoff after playback. Playing over a clearly audible reply is a separate experiment.</p>
+    </section>
+  </div>
+  <footer>See <a href="../DESKTOP_AGENT_CONTROL.md">Desktop Agent Control</a> for the capture workflow and <a href="../research/voice-turn-taking-and-flute-barge-in.md">the turn-taking research</a> for overlap options.</footer>
+</main>
+</body>
+</html>

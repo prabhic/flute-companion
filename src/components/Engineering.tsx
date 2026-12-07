@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   useEffect,
   useRef,
@@ -18,7 +19,9 @@ import {
   Maximize2,
   Mic,
   Minimize2,
+  Play,
   Radio,
+  X,
   ScanLine,
   ShieldCheck,
   Sparkles,
@@ -293,7 +296,7 @@ function explanation(
         title: c.settings.style === "evolve" ? "A shared vocabulary, growing through play." : "A musical partner, built from rules.",
         body: beat
           ? "The rhythm engine chooses an echo, fill, roll, answer or tihai from your inferred beat. It schedules the response against the same AudioContext clock."
-          : c.settings.style === "evolve" ? "The local partner remembers recurring motifs and explicit preferences. It mirrors, changes one turn, repeats an ending or recalls a shared idea. A selected raga is a palette; no exercise is imposed. Optional background agent proposals are validated and expire. Audio never waits for them." : `The ${c.settings.style === "learn" ? "practice engine uses remembered phrase familiarity and imitation matching to choose what to offer next" : c.settings.style === "echo" ? "echo engine preserves the notes, timing and breath of your phrase" : "variation engine keeps your phrase and changes one note"}. Raga note sets guide the dialogue. This path runs locally as musical rules; it does not call a language model or the separate raga server.`,
+          : c.settings.style === "evolve" ? "The local partner remembers recurring motifs and explicit preferences. It mirrors, changes one turn, repeats an ending or recalls a shared idea. A selected raga is a palette; no exercise is imposed. Optional background agent proposals are validated and expire. Audio never waits for them." : `The ${c.settings.style === "learn" ? "practice engine uses remembered phrase familiarity and imitation matching to choose what to offer next" : c.settings.style === "echo" ? "echo engine preserves the notes, timing and breath of your phrase" : c.settings.style === "raga" ? "raga palette experiment maps notes to a selected or suggested note set, then turns one nearby note; it does not model full raga grammar" : "variation engine keeps your phrase and changes one note"}. This path runs locally as musical rules; it does not call a language model or the separate raga server.`,
         source: beat
           ? "music/rhythm.ts → respondBeat"
           : c.settings.style === "evolve" ? "music/evolution.ts → evolveTurn" : "music/practice.ts + music/companion.ts",
@@ -328,7 +331,7 @@ function explanation(
   }
 }
 
-export function Engineering({ c }: { c: CompanionEngine }) {
+export function Engineering({ c, onOpenLooper, stageListeners }: { c: CompanionEngine; onOpenLooper: () => void; stageListeners?: ReactNode }) {
   const meter = useTelemetry(c.telemetry);
   const [selected, setSelected] = useState<PipelineStage>("analysis");
   const [stage, setStage] = useState(false);
@@ -336,6 +339,9 @@ export function Engineering({ c }: { c: CompanionEngine }) {
     Boolean(document.fullscreenElement),
   );
   const [displayError, setDisplayError] = useState("");
+  const resting = c.phase === "idle";
+  const stageAction = resting ? "Begin" : c.phase === "starting" ? "Cancel" : "Stop";
+  const Orbit = stage ? "button" : "div";
   const beat = c.settings.mode === "beat";
   const active = c.phase !== "idle" && c.phase !== "starting";
   const responding = c.phase === "responding";
@@ -451,25 +457,61 @@ export function Engineering({ c }: { c: CompanionEngine }) {
       className={`engineering ${stage ? "eng-stage-view" : ""}`}
       data-phase={c.phase}
     >
-      <div className="eng-heading">
-        <div>
-          <p className="eng-eyebrow">
-            <span /> ENGINEERING MODE{" "}
-            <span className="eng-heading-divider">/</span> THE LIVE AUDIO ENGINE
-          </p>
-          <h2>
-            Hear the music.
-            <br className="eng-mobile-break" /> <em>See the machinery.</em>
-          </h2>
-          <p className="eng-intro">
-            From your first breath to the answering note. Every stage, as it
-            happens.
-          </p>
-        </div>
+      <div className="eng-mode-bar">
+        {stage && !beat && (
+          <div className="eng-stage-speed" title="Adjusted speeds use the flute synth to keep the same pitches">
+            <label>
+              Speed
+              <select aria-label="Speed" value={c.replySpeed} onChange={(event) => c.setReplySpeed(Number(event.target.value))}>
+                <option value={0.5}>0.5×</option>
+                <option value={0.75}>0.75×</option>
+                <option value={1}>1× Normal</option>
+                <option value={1.25}>1.25×</option>
+                <option value={1.5}>1.5×</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => c.replay()} disabled={!c.canReplay || c.phase !== "listening"}>
+              <Play size={13} /> Replay
+            </button>
+          </div>
+        )}
+        {!beat && (
+          <div
+            className="eng-style-selector"
+            role="group"
+            aria-label="How we play"
+          >
+            {(
+              [
+                { id: "evolve", label: "Play together" },
+                { id: "echo", label: "Echo me" },
+                { id: "vary", label: "Small variation" },
+                { id: "raga", label: "Raga palette" },
+                { id: "learn", label: "Guided practice" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                onClick={() => c.setStyle(s.id)}
+                aria-pressed={c.settings.style === s.id}
+                disabled={c.phase !== "idle" && c.phase !== "listening"}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="eng-view-tools">
-          <button aria-pressed={stage} onClick={() => setStage(!stage)}>
-            <Radio size={15} />
-            {stage ? "Exit stage view" : "Stage view"}
+          {stage && stageListeners}
+          {stage && <button type="button" onClick={onOpenLooper}>Looper</button>}
+          <button
+            aria-pressed={stage}
+            aria-label={stage ? "Exit stage view" : "Stage view"}
+            title={stage ? "Exit stage view" : undefined}
+            onClick={() => setStage(!stage)}
+          >
+            {stage ? <X size={16} /> : <Radio size={15} />}
+            {!stage && "Stage view"}
           </button>
           <button
             className="eng-icon-button"
@@ -481,6 +523,24 @@ export function Engineering({ c }: { c: CompanionEngine }) {
           </button>
         </div>
       </div>
+      {!stage && (
+        <div className="eng-heading">
+          <div>
+            <p className="eng-eyebrow">
+              <span /> ENGINEERING MODE{" "}
+              <span className="eng-heading-divider">/</span> THE LIVE AUDIO ENGINE
+            </p>
+            <h2>
+              Hear the music.
+              <br className="eng-mobile-break" /> <em>See the machinery.</em>
+            </h2>
+            <p className="eng-intro">
+              From your first breath to the answering note. Every stage, as it
+              happens.
+            </p>
+          </div>
+        </div>
+      )}
       {displayError && (
         <p role="status" className="eng-display-error">
           {displayError}
@@ -605,12 +665,15 @@ export function Engineering({ c }: { c: CompanionEngine }) {
             className="eng-live-note"
             aria-label="Current musical signal"
           >
-            <div
+            <Orbit
+              type={stage ? "button" : undefined}
+              aria-label={stage ? stageAction : undefined}
+              onClick={stage ? resting ? c.begin : c.rest : undefined}
               className={`eng-note-orbit ${active ? "is-live" : ""} ${responding ? "is-blue" : ""}`}
               style={{ "--signal": c.level } as CSSProperties}
             >
-              <div className="eng-note-core">
-                {currentSwara ? (
+              <span className="eng-note-core">
+                {currentSwara && !(stage && resting) ? (
                   <>
                     <strong className="font-deva">{currentSwara.deva}</strong>
                     <span>{currentSwara.roman}</span>
@@ -619,20 +682,23 @@ export function Engineering({ c }: { c: CompanionEngine }) {
                   <>
                     <AudioLines size={35} strokeWidth={1} />
                     <span>
-                      {c.phase === "tuning"
-                        ? "Hold your Sa"
-                        : beat
-                          ? "Rhythm"
-                          : tail
-                            ? "Reverb tail"
-                            : responding
-                              ? "Reply"
-                              : "Your breath"}
+                      {stage
+                        ? stageAction
+                        : c.phase === "tuning"
+                            ? "Hold your Sa"
+                            : beat
+                              ? "Rhythm"
+                              : tail
+                                ? "Reverb tail"
+                                : responding
+                                  ? "Reply"
+                                  : resting ? "Standby" : "Listening"}
                     </span>
                   </>
                 )}
-              </div>
-            </div>
+                {stage && currentSwara && !resting && <span>{stageAction}</span>}
+              </span>
+            </Orbit>
             <span className="eng-note-caption">
               {c.phase === "tuning"
                 ? `CALIBRATING · ${Math.round(c.tuneProgress * 100)}%`
@@ -642,6 +708,9 @@ export function Engineering({ c }: { c: CompanionEngine }) {
                     ? "YOU → COMPANION"
                     : "A TWO-WAY CONVERSATION"}
             </span>
+            {stage && c.error && (
+              <p className="eng-stage-mic-error" role="status">{c.error}</p>
+            )}
           </section>
           <section className="eng-instrument eng-output">
             <div className="eng-instrument-heading">
@@ -860,68 +929,45 @@ export function Engineering({ c }: { c: CompanionEngine }) {
         </div>
       </section>
 
-      <div className="eng-session">
-        <div className="eng-session-copy">
-          <span className={`eng-whisper-dot ${responding ? "is-blue" : ""}`} />
-          <p aria-live="polite">
-            {c.error ??
-              (c.whisper ||
-                "Bring your flute. Begin, find your Sa, and watch the conversation unfold.")}
-          </p>
-        </div>
-        <div className="eng-session-controls">
-          {!beat && c.settings.style === "learn" && (
-            <p className="eng-focus">{c.focus}</p>
-          )}
-          {!beat && (
-            <div
-              className="eng-style-selector"
-              role="group"
-              aria-label="How we play"
-            >
-              {(
-                [
-                  { id: "evolve", label: "Evolve together" },
-                  { id: "echo", label: "Echo me" },
-                  { id: "vary", label: "Vary a little" },
-                  { id: "learn", label: "Guided practice" },
-                ] as const
-              ).map((s) => (
+      {!stage && (
+        <div className="eng-session">
+          <div className="eng-session-copy">
+            <span className={`eng-whisper-dot ${responding ? "is-blue" : ""}`} />
+            <p aria-live="polite">
+              {c.error ??
+                (c.whisper ||
+                  "Bring your flute. Begin, find your Sa, and watch the conversation unfold.")}
+            </p>
+          </div>
+          <div className="eng-session-controls">
+            {!beat && c.settings.style === "learn" && (
+              <p className="eng-focus">{c.focus}</p>
+            )}
+            {!beat && active && (
+              <div className="eng-replay-controls">
+                {c.settings.style === "learn" && (
+                  <button disabled={c.phase !== "listening"} onClick={c.lead}>
+                    <Sparkles size={13} />
+                    You lead
+                  </button>
+                )}
                 <button
-                  key={s.id}
-                  onClick={() => c.setStyle(s.id)}
-                  aria-pressed={c.settings.style === s.id}
-                  disabled={c.phase !== "idle" && c.phase !== "listening"}
+                  disabled={!c.canReplay || c.phase !== "listening"}
+                  onClick={() => c.replay()}
                 >
-                  {s.label}
+                  Play it again
                 </button>
-              ))}
-            </div>
-          )}
-          {!beat && active && (
-            <div className="eng-replay-controls">
-              {c.settings.style === "learn" && (
-                <button disabled={c.phase !== "listening"} onClick={c.lead}>
-                  <Sparkles size={13} />
-                  You lead
+                <button
+                  disabled={!c.canReplaySlower || c.phase !== "listening"}
+                  onClick={() => c.replay(true)}
+                >
+                  Again, slower
                 </button>
-              )}
-              <button
-                disabled={!c.canReplay || c.phase !== "listening"}
-                onClick={() => c.replay()}
-              >
-                Play it again
-              </button>
-              <button
-                disabled={!c.canReplay || c.phase !== "listening"}
-                onClick={() => c.replay(true)}
-              >
-                Again, slower
-              </button>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {!stage && <EvolutionControls c={c} engineering />}
       <div className="eng-bottom-note">
         <span>

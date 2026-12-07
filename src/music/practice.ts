@@ -2,7 +2,7 @@ import { composeResponse, type Note, type Offer, type Response, type Technique }
 import { RAGAS, ragaById, type Raga } from './ragas.ts';
 import { pc, swara } from './swara.ts';
 
-export type PracticeStyle = 'evolve' | 'echo' | 'vary' | 'learn';
+export type PracticeStyle = 'evolve' | 'echo' | 'vary' | 'raga' | 'learn';
 export interface PracticeMemory {
   ragaId: string;
   progress: Record<string, { step: number; caught: number }>;

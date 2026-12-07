@@ -34,3 +34,28 @@ A failing fixture is information, not a nuisance: fix the threshold, not the fix
 | 16 | A fast taan | limits of segmentation |
 
 Record in the room you usually practise in, with the mic you usually use.
+
+## Replay raw mic captures
+
+In Engineering → Ultra, export **Save capture** after a representative turn.
+Keep the exported fields and add a `label`, the same `expect` note labels as
+above, and an `expectedCapture` object. For example:
+
+```json
+{
+  "label": "Short ornament with ambiguous note labels",
+  "expect": [],
+  "expectedCapture": {
+    "endReason": "silence",
+    "route": "recorded-fallback",
+    "drySeconds": [0.12, 0.4]
+  }
+}
+```
+
+Use ranges and labels reviewed against that recording. Omit `drySeconds` when
+there is no silence boundary. Add `tuning` if the take used settings that differ
+from the default analysis tuning. The runner starts from PCM for these files.
+Only commit short clips the player has agreed to share. Keep an independent take
+for validation. Speaker handoff still needs a session with continuous mic and
+reply recordings, since exported phrase PCM starts inside the live capture path.

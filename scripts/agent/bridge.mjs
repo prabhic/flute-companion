@@ -1,11 +1,6 @@
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Readable, Writable } from 'node:stream';
-import * as acp from '@agentclientprotocol/sdk';
+import { promptViaACP } from './acp.mjs';
 import { ACTIONS, isExploration, rememberedNotes, restoreEvolution, reflectionContext, parseReflection } from '../../src/music/evolution.ts';
 import { ragaById } from '../../src/music/ragas.ts';
 
@@ -30,64 +25,11 @@ Return ONLY a JSON object: {"basedOnTurn": <input turn>, "action": "mirror|turn|
 Do not use tools, read files, edit code, browse, run commands or request permissions. The app, not you, renders audio and validates proposals.
 Observations follow as JSON:\n`;
 
-/** One bounded ACP reflection in an empty working directory. No project checkout is exposed. */
-export async function reflectViaACP(context, { command = 'codex-acp', args = [], model, signal, timeoutMs = 18000 } = {}) {
-  const cwd = await mkdtemp(join(tmpdir(), 'echo-reflection-'));
-  let child, timer, abort;
-  let text = '';
-  try {
-    child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: process.platform !== 'win32' });
-    child.stderr.resume(); // never echo credentials or the agent's private diagnostics to the web page
-    const failure = new Promise((_, reject) => {
-      child.once('error', () => reject(new Error('ACP adapter could not start')));
-      timer = setTimeout(() => reject(new Error('Reflection timed out')), timeoutMs);
-      abort = () => reject(new Error('Reflection cancelled'));
-      signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) abort();
-    });
-    const stream = acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
-    const job = acp.client({ name: 'echo-flute-flow' })
-      .onRequest(acp.methods.client.session.requestPermission, () => ({ outcome: { outcome: 'cancelled' } }))
-      .onNotification(acp.methods.client.session.update, ({ params }) => {
-        if (params.update.sessionUpdate === 'agent_message_chunk' && params.update.content.type === 'text') {
-          text = (text + params.update.content.text).slice(0, 8193);
-        }
-      })
-      .connectWith(stream, async (ctx) => {
-        await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION,
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-          clientInfo: { name: 'echo-flute-flow', version: '1' } });
-        const session = await ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] });
-        // Never select bypass/auto-approve modes. Model IDs come from the operator, not the browser.
-        const readonly = session.modes?.availableModes?.find((m) => m.id === 'read-only' || m.id === 'plan');
-        if (readonly) await ctx.request(acp.methods.agent.session.setMode, { sessionId: session.sessionId, modeId: readonly.id });
-        if (model) {
-          const config = session.configOptions?.find((c) => c.category === 'model' || c.id === 'model');
-          if (!config) throw new Error('Adapter does not advertise model selection');
-          await ctx.request(acp.methods.agent.session.setConfigOption, { sessionId: session.sessionId, configId: config.id, value: model });
-        }
-        const done = await ctx.request(acp.methods.agent.session.prompt, { sessionId: session.sessionId,
-          prompt: [{ type: 'text', text: backbone + JSON.stringify(context) }] });
-        if (done.stopReason !== 'end_turn') throw new Error('Incomplete reflection');
-        if (text.length > 8192) throw new Error('Reflection too large');
-        const proposal = parseReflection(JSON.parse(text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
-        if (!proposal || proposal.basedOnTurn !== context.basedOnTurn || !ACTIONS.includes(proposal.action)) throw new Error('Invalid proposal');
-        return proposal;
-      });
-    return await Promise.race([job, failure]);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
-    if (child?.pid) {
-      const kill = (signal) => { try { process.platform === 'win32' ? child.kill(signal) : process.kill(-child.pid, signal); } catch { /* already exited */ } };
-      const closed = new Promise((resolve) => child.once('close', resolve));
-      kill('SIGTERM');
-      const force = setTimeout(() => kill('SIGKILL'), 500);
-      await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 750))]);
-      clearTimeout(force);
-    }
-    await rm(cwd, { recursive: true, force: true });
-  }
+export async function reflectViaACP(context, options) {
+  const text = await promptViaACP(backbone + JSON.stringify(context), options);
+  const proposal = parseReflection(JSON.parse(text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
+  if (!proposal || proposal.basedOnTurn !== context.basedOnTurn || !ACTIONS.includes(proposal.action)) throw new Error('Invalid proposal');
+  return proposal;
 }
 
 export function createBridge({ reflect = reflectViaACP, origin = 'http://localhost:5180', adapter = {} } = {}) {
@@ -126,10 +68,10 @@ export function createBridge({ reflect = reflectViaACP, origin = 'http://localho
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const command = process.env.ECHO_ACP_COMMAND || 'codex-acp';
+  const command = process.env.ECHO_ACP_COMMAND;
   const args = JSON.parse(process.env.ECHO_ACP_ARGS || '[]');
   if (!Array.isArray(args) || args.some((v) => typeof v !== 'string')) throw new Error('ECHO_ACP_ARGS must be a JSON array of strings');
   const port = Number(process.env.ECHO_AGENT_PORT || 5181);
-  createBridge({ origin: process.env.ECHO_APP_ORIGIN || 'http://localhost:5180', adapter: { command, args, model: process.env.ECHO_ACP_MODEL } })
-    .listen(port, '127.0.0.1', () => console.log(`Musical reflection bridge on 127.0.0.1:${port}; adapter ${command}. Enable Agent reflection in app settings to send observations.`));
+  createBridge({ origin: process.env.ECHO_APP_ORIGIN || 'http://localhost:5180', adapter: { ...(command ? { command, args } : {}), model: process.env.ECHO_ACP_MODEL } })
+    .listen(port, '127.0.0.1', () => console.log(`Musical reflection bridge on 127.0.0.1:${port}; adapter ${command || "project Codex ACP"}. Enable Agent reflection in app settings to send observations.`));
 }

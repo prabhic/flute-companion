@@ -19,7 +19,7 @@ export interface Note {
   at?: number; // when this note began in the player's recording (ctx time) — lets echoes use their own sound
 }
 
-export type Move = 'echo' | 'extend' | 'answer' | 'ornament' | 'pakad' | 'breath' | 'lead';
+export type Move = 'echo' | 'variation' | 'raga-variation' | 'extend' | 'answer' | 'ornament' | 'pakad' | 'breath' | 'lead';
 
 /** A phrase the companion offered for the player to imitate (guru → shishya). */
 export interface Offer {
@@ -43,7 +43,7 @@ export interface DialogueContext {
   exchange: number; // how far the dialogue has come (persists across sessions)
   offer?: Offer | null; // the companion's last offered phrase, awaiting imitation
   unheard?: Technique[]; // techniques not yet heard from this player
-  preference?: 'echo' | 'vary';
+  preference?: 'echo' | 'vary' | 'raga';
 }
 
 const CAUGHT = 0.8; // share of the offered phrase the player must echo to have "caught" it
@@ -143,13 +143,56 @@ export function composeResponse(played: Note[], ctx: DialogueContext, rng: () =>
   // A requested mirror is literal: no new notes, truncation, or held final note.
   if (ctx.preference && played.length) {
     const notes = played.map((n) => ({ ...n }));
+    if (ctx.preference === 'raga') {
+      if (!ctx.raga) {
+        return { notes, move: 'echo', offer: null, whisper: 'I’m still finding a raga colour. Choose one in Wander in… or keep playing so a note palette can emerge.' };
+      }
+      const steps = ladder(ctx.raga.notes);
+      const aligned = notes.map((note) => {
+        const semi = nearest(steps, Math.min(HIGH, Math.max(LOW, note.semi)));
+        const changed = semi !== note.semi;
+        return { ...note, semi, ...(changed ? { bend: undefined, kan: undefined, at: undefined } : {}) };
+      });
+      // If the phrase already fits the note set, offer one nearby scale degree while
+      // favouring the original melodic direction. This is a note-set experiment, not
+      // a complete model of raga grammar (aroha/avaroha, pakad or ornament rules).
+      const index = aligned.length > 2 ? aligned.length - 2 : aligned.length - 1;
+      const original = aligned[index].semi;
+      const neighbors = [aligned[index - 1], aligned[index + 1]].filter(Boolean);
+      const contourChanges = (pitch: number) => neighbors.filter((n) =>
+        original !== n.semi && Math.sign(pitch - n.semi) !== Math.sign(original - n.semi),
+      ).length;
+      const alternatives = steps.filter((pitch) => pitch !== original && Math.abs(pitch - original) <= 3)
+        .sort((a, b) => contourChanges(a) - contourChanges(b) || Math.abs(a - original) - Math.abs(b - original));
+      const semi = alternatives[0];
+      if (semi !== undefined) aligned[index] = { ...aligned[index], semi, bend: undefined, kan: undefined, at: undefined };
+      const changed = aligned.some((n, i) => n.semi !== notes[i].semi);
+      return {
+        notes: aligned,
+        move: changed ? 'raga-variation' : 'echo',
+        offer: null,
+        whisper: changed
+          ? `I kept to ${ctx.raga.name}’s note palette and turned one note. Hear how that colour feels.`
+          : `Your phrase already sits in ${ctx.raga.name}’s note palette. I kept it close.`,
+      };
+    }
     if (ctx.preference === 'vary') {
       const steps = ladder(ctx.raga?.notes ?? [...new Set([0, 7, ...played.map((n) => pc(n.semi))])]);
       const i = notes.length > 2 ? notes.length - 2 : notes.length - 1;
-      const from = steps.indexOf(nearest(steps, notes[i].semi));
-      const semi = steps[from + 1] ?? steps[from - 1];
-      notes[i] = { ...notes[i], semi, bend: undefined, kan: undefined };
-      return { notes, move: 'echo', offer: null, whisper: `Your phrase, with a little turn to ${swara(semi).roman}. Echo it back if you like.` };
+      const original = notes[i].semi;
+      const neighbors = [notes[i - 1], notes[i + 1]].filter(Boolean);
+      const contourChanges = (pitch: number) => neighbors.filter((n) =>
+        original !== n.semi && Math.sign(pitch - n.semi) !== Math.sign(original - n.semi),
+      ).length;
+      // Keep the gesture local and preserve the direction of the surrounding melody when possible.
+      const [semi] = steps.filter((pitch) => pitch !== original && Math.abs(pitch - original) <= 2)
+        .sort((a, b) => contourChanges(a) - contourChanges(b) ||
+          Math.abs(a - original) - Math.abs(b - original));
+      if (semi !== undefined) {
+        notes[i] = { ...notes[i], semi, bend: undefined, kan: undefined };
+        return { notes, move: 'variation', offer: null, whisper: `Your phrase, with a little turn to ${swara(semi).roman}. Echo it back if you like.` };
+      }
+      return { notes, move: 'echo', offer: null, whisper: 'I kept the shape of your phrase. Let’s trade it again.' };
     }
     return { notes, move: 'echo', offer: null, whisper: 'Your phrase, just as you played it. Let’s trade it again.' };
   }

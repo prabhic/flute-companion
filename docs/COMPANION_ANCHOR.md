@@ -2,6 +2,18 @@
 
 Accepted direction: 18 November 2026. Read this with `VISION.md` before changing the companion.
 
+## The model as a living instrument
+
+The user clarified on 19 November 2026 that “evolve together” means more than a fixed app calling a model. The intended system has a philosophical anchor, broad musical and human knowledge, and application interfaces as its hands, ears and voice. It uses its intelligence to shape those interfaces with the player. The player grows through playing; the system grows through discovering better ways to perceive, respond and interact with that player.
+
+Treat model, memory, DSP, sound engine, interface, tools and scripts as parts of one coherent partner. The core anchor guides their choices. The interface should evolve when observed interaction reveals it is constraining the musical relationship. Keep continuity so the person can still recognize the partner as its expression improves.
+
+Do not claim that a language model is conscious, that a running app silently retrains its model, or that a tool connection is itself evolution. Distinguish immediate response, accumulated experience and deliberate changes to the system’s means of perception or expression. Each layer may use different tools and timescales while serving the same anchor.
+
+A useful future loop is: play → system forms a grounded hypothesis about a musical or interaction limitation → system proposes a reversible experiment → player experiences and steers it → system records what changed and why → future perception/playback/interface can improve. Model generated code or algorithm changes require a visible proposal, relevant checks and a way to revert; a reflection alone does not modify the app.
+
+This broader philosophical framing was discussed with the user; the foundation below is implemented, but live self-revision of algorithms or interfaces is not.
+
 ## The anchor
 
 **Stay faithful to the player's sound, use musical structure to offer coherent possibilities, and let shared discoveries shape the companion over time.**
@@ -20,6 +32,14 @@ This supersedes the teacher-led development priority in the 17 November research
 - **AI reasoning:** a model can propose interpretations and musical experiments using theory and history. General musical knowledge does not confer direct access to the player's feelings or guarantee precise listening. Ground proposals in actual observations; allow uncertainty and rejection.
 
 ## The reciprocal loop
+
+Hands-free requests let the player steer the exchange without taking their hands
+off the flute. The first vocabulary uses a short Sa–Pa–Ga figure and a held
+ending. Holding lower Dha invites a Bhupali-inspired answer. The figure should
+feel like an opening to the next musical phrase. Settings offers separate,
+default-off switches for flute and voice commands. A recognized flute request
+is handled before updating motif memory. Test the starter cue's playability and
+accidental matches in a real speaker session before expanding the vocabulary.
 
 1. The player introduces an idea, in sound.
 2. The companion reflects enough of it to feel connected.
@@ -72,6 +92,10 @@ The success criterion is a musically connected, enjoyable and increasingly perso
 
 Future sessions should read this anchor and inspect the current code before proposing a teacher-led syllabus or a model swap. Record important decisions with date, rationale, implemented behavior, evidence and remaining uncertainty. Preserve the distinction between the vision and what has actually been built.
 
+## Direction update: model as the evolving instrument (19 November 2026)
+
+The user described the model as an intelligent partner with a philosophical core and the full application as its perceptual and expressive interface. This extends reciprocal musical discovery: the system should notice when its ways of listening, responding or presenting constrain exploration, then propose and validate ways to improve them. It should develop through the player’s real flute practice, while the player also discovers through the partner. The philosophical direction is recorded above; dynamic improvement of the code or model is not yet implemented.
+
 ## Validation recorded for this implementation
 
 On 18 November 2026, TypeScript checks, music/DSP checks, the ACP protocol-fixture suite,
@@ -81,3 +105,55 @@ persistence, an opt-in mocked reflection influencing a subsequent reply, late-re
 after Rest, history deletion, guided-mode regression checks, Engineering stage fit and mobile
 layout. Desktop/mobile screenshots were inspected. No real bansuri audio or live provider
 inference was used for these checks; musical quality and provider latency remain unvalidated.
+
+## Voice conversation update (29 November 2026)
+
+The player confirmed that the goal is the joy of making music together. The player
+learns through play, and the companion has room to take musical initiative. It can
+echo a phrase, offer a variation inspired by a raga, or occasionally introduce a
+different raga as a new direction. The player can follow, listen again, or take
+the music elsewhere. An explanation of what changed is available when asked.
+
+Start with the flute the player is using and their interest in both bansuri and
+South Indian flute. Keep room for other flutes later. Treat a raga suggested from
+a short phrase as a possibility. Use characteristic movement and phrasing to
+shape a variation, and invite the player to judge it by ear.
+
+Keep original audio, detected notes, recorded replies, and the player's review
+together when evaluating an exchange. A repeated phrase can suggest a musical
+connection. The player's stated reaction is the evidence of what they enjoyed.
+Use these examples to find where the companion missed a note, changed the sound,
+or offered a phrase worth following. Consider fine-tuning only if verified
+recordings and feedback reveal a specific gap and provide a way to evaluate it.
+
+The desktop already archives recent turns and supports note review. Open-ended
+raga exploration and explanations on request are directions to develop and test
+through actual playing. This entry records the decisions from the conversation.
+
+## Raga palette experiment (29 November 2026)
+
+Added **Raga palette** as a distinct selectable response style; **Small variation** remains
+unchanged. It maps the detected phrase to the selected raga's note set, or uses the current
+best note-set match as a provisional palette when the player leaves raga choice on Follow. It
+then turns at most one nearby scale degree, preserving phrase timing and breath, and synthesizes
+the reply so an out-of-palette recorded pitch cannot leak through. This experiment models pitch
+membership only, not aroha/avaroha, pakad or complete raga grammar, and a best match does not
+confirm the player's raga. It needs listening review with real bansuri phrases and preferably a
+raga-informed musician; current checks establish note-set membership, not beauty or correctness.
+
+## December 6 follow-through
+
+Play together now answers a weak transcription with the dry capture when it
+contains consecutive voiced windows. The fallback is replayable and leaves
+symbolic motif memory and reactions scoped to fully routed turns. Normal-speed
+mirrors also use the dry path when recorded voice is enabled. Automatic dry
+replies share the existing Echo speaker guard and quiet handoff. The fixed
+guard remains the path when output or mic activity persists, including with
+drone leakage.
+
+Motif matching now admits one brief extra note in a multi-note phrase while
+retaining the relative pitch and timing comparison. The tolerance is provisional.
+Version 2 memory counts explicit likes independently of played visits and
+removes legacy like increments on load. The raw capture fixture runner accepts
+Engineering exports with player-reviewed annotations. Real-player fixtures,
+drone-on speaker timing, and grouping judgments still need listening sessions.

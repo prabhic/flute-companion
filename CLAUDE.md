@@ -18,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Accepted direction (18 November 2026)
 
-Read `docs/COMPANION_ANCHOR.md`. **Evolve together** is the default: reciprocal musical discovery,
+Read `docs/COMPANION_ANCHOR.md`. **Play together** is the default: reciprocal musical discovery,
 not a prescribed syllabus. Theory supplies possibilities; the player's material and explicit
 preferences shape our shared vocabulary. `src/music/evolution.ts` owns bounded motif memory,
 preference adaptation and constrained actions. Agent reflection is optional and asynchronous;
@@ -28,10 +28,19 @@ The earlier research audit's teacher-led priority is superseded by this user cla
 ## Architecture Overview
 
 A **bansuri companion** (see `VISION.md`) listens to a phrase and responds. The default
-**Evolve together** path reflects the player's material, tries small transformations, and
+**Play together** path reflects the player's material, tries small transformations, and
 remembers motifs and explicit preferences across sessions. Eligible echoes use the player's
 recorded sound. Guided offers and imitation matching are opt-in. Engineering observes the
 same running audio path. Agent reflection is an optional background ACP connection.
+
+Engineering and Stage share the centered play-mode selector. Stage hides the app
+header, Engineering title, and session controls for recording. Use Escape or the
+close button to restore the Engineering controls. In Stage view the center
+starts, cancels, or stops microphone capture.
+
+The desktop Agent Control archives completed flute turns as note logs and Float32 WAVs.
+It can send selected symbolic context to an ACP agent and audition its suggestions locally.
+See `docs/DESKTOP_AGENT_CONTROL.md` for data retention, adapter setup, and the review loop.
 
 ### Expert skills (load before working in that area)
 `.claude/skills/` holds project skills — use them:
@@ -53,11 +62,17 @@ same running audio path. Agent reflection is an optional background ACP connecti
 ```
 mic → capture worklet (audio thread, 2048/1024 hop, audio-clock time)
     → rms + yin() → flute-range gate (≥ −700¢; drone can't trigger) → frames {cents, db, air}
-    → phrase recorded + (silence 0.7s) segmentNotes() (pitch + breath expression, note `at`)
+    → phrase recorded + (2s without a detected tone by default) segmentNotes() (pitch + breath expression, note `at`)
     → matchRaga() → composeResponse() (echo/extend/answer/ornament/pakad/breath/lead)
     → playOwnVoice() for mirrored notes + playPhrase() synth for the rest
       (mic muted until reply + reverb tail; Rest fades out and clears timers)
 ```
+
+In Settings, Pause before reply accepts 300–60,000 ms in 1 ms increments and
+persists on this device. The flute capture limit adds the configured pause to
+the 12-second base budget so the default limit cannot preempt a long pause
+setting. Ultra can adjust the base budget for the current run. Input is still
+gated during replies and their tail.
 
 ### Files
 ```
@@ -115,10 +130,14 @@ is validated and persisted in journey memory. Discover together moves through ex
 ragas; an explicitly chosen raga stays selected. These are note-familiarity exercises, not
 claims of complete raga grammar or mastery.
 
-**Echo me** preserves the entire phrase; **Vary a little** changes one note. Both override
-random dialogue moves. **You lead**, replay, and slower synthesized replay do not count as
-learning attempts. `restAfter` preserves breath gaps in synthesized replies; synthesis
-returns actual note start times to synchronize the ribbon.
+**Echo me** preserves the entire phrase. **Small variation** changes one note by at most two
+semitones and favors the surrounding contour. **Raga palette** is a distinct experimental
+response: it maps detected pitches to a selected or suggested raga note set, then may turn one
+nearby scale degree while preserving phrase timing and breath. It models a note set, not full
+raga grammar or a verified raga identification. These styles override random dialogue moves.
+**You lead**, replay, and slower synthesized replay do not count as learning attempts.
+`restAfter` preserves breath gaps in synthesized replies; synthesis returns actual note start
+times to synchronize the ribbon.
 
 Run `npm run typecheck`, `npm run check`, `npm run lint`, and `npm run build`. With the dev
 server running, `npm run check:browser` checks a synthetic microphone through the real

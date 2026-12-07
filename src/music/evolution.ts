@@ -20,7 +20,7 @@ export interface SharedTurn {
   reaction: Reaction | null;
 }
 export interface EvolutionMemory {
-  version: 1;
+  version: 2;
   turns: number;
   nextId: number;
   motifs: Motif[];
@@ -46,7 +46,7 @@ const count = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math
 const object = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 export const isExploration = (v: unknown): v is Exploration => ACTIONS.includes(v as Exploration);
 export const freshEvolution = (): EvolutionMemory => ({
-  version: 1, turns: 0, nextId: 1, motifs: [], returns: 0, last: null,
+  version: 2, turns: 0, nextId: 1, motifs: [], returns: 0, last: null,
   preferences: Object.fromEntries(ACTIONS.map((a) => [a, { more: 0, different: 0 }])) as EvolutionMemory['preferences'],
 });
 
@@ -73,7 +73,7 @@ export function rememberedNotes(value: unknown): Note[] {
 
 export function restoreEvolution(value: unknown): EvolutionMemory {
   const v = object(value), m = freshEvolution();
-  if (v.version !== 1) return m;
+  if (v.version !== 1 && v.version !== 2) return m;
   m.turns = count(v.turns);
   m.returns = count(v.returns);
   const prefs = object(v.preferences);
@@ -84,7 +84,10 @@ export function restoreEvolution(value: unknown): EvolutionMemory {
   if (Array.isArray(v.motifs)) for (const raw of v.motifs.slice(0, MAX_MOTIFS)) {
     const motif = object(raw), notes = rememberedNotes(motif.notes), id = count(motif.id);
     if (!notes.length || !id || m.motifs.some((x) => x.id === id)) continue;
-    m.motifs.push({ id, notes, visits: Math.max(1, count(motif.visits)), liked: count(motif.liked),
+    const liked = count(motif.liked);
+    // In v1 every like also counted as a visit, including when it created the motif.
+    const visits = Math.max(0, count(motif.visits) - (v.version === 1 ? liked : 0));
+    m.motifs.push({ id, notes, visits, liked,
       lastTurn: Math.min(m.turns, count(motif.lastTurn)), origin: motif.origin === 'together' ? 'together' : 'you' });
   }
   m.nextId = Math.max(count(v.nextId), ...m.motifs.map((x) => x.id + 1), 1);
@@ -92,9 +95,7 @@ export function restoreEvolution(value: unknown): EvolutionMemory {
   return m;
 }
 
-/** A motif-family heuristic, NOT musical correctness or a measurement of enjoyment. */
-export function motifSimilarity(a: Note[], b: Note[]): number {
-  if (!a.length || a.length !== b.length) return 0;
+function alignedSimilarity(a: Note[], b: Note[]): number {
   const total = (notes: Note[]) => notes.reduce((s, n) => s + n.dur + (n.restAfter ?? 0), 0);
   const ta = total(a), tb = total(b);
   if (!ta || !tb) return 0;
@@ -108,18 +109,36 @@ export function motifSimilarity(a: Note[], b: Note[]): number {
   return Math.max(0, 1 - error / a.length);
 }
 
+/** Compare relative pitch and timing, allowing one brief extra note in a multi-note phrase. */
+export function motifSimilarity(a: Note[], b: Note[]): number {
+  if (!a.length || !b.length) return 0;
+  if (a.length === b.length) return alignedSimilarity(a, b);
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+  if (shorter.length < 2 || longer.length !== shorter.length + 1 || longer.length > MAX_NOTES) return 0;
+
+  const total = longer.reduce((duration, n) => duration + n.dur, 0);
+  let best = 0;
+  for (const [i, note] of longer.entries()) {
+    const neighbour = Math.max(longer[i - 1]?.dur ?? 0, longer[i + 1]?.dur ?? 0);
+    if (note.dur > neighbour / 3 || note.dur > total * 0.12 || (note.restAfter ?? 0) > note.dur) continue;
+    const aligned = longer.filter((_, index) => index !== i);
+    best = Math.max(best, alignedSimilarity(shorter, aligned) - 0.06);
+  }
+  return best;
+}
+
 function remember(m: EvolutionMemory, notes: Note[], origin: Motif['origin'], liked = false) {
   const clean = rememberedNotes(notes);
   if (!clean.length) return null;
   const found = m.motifs.find((x) => motifSimilarity(x.notes, clean) >= 0.9);
   if (found) {
-    found.visits++;
+    if (!liked) found.visits++;
     found.lastTurn = m.turns;
     found.liked += Number(liked);
     if (liked) { found.notes = clean; found.origin = origin; }
     return found;
   }
-  const motif: Motif = { id: m.nextId++, notes: clean, visits: 1, liked: Number(liked), lastTurn: m.turns, origin };
+  const motif: Motif = { id: m.nextId++, notes: clean, visits: Number(!liked), liked: Number(liked), lastTurn: m.turns, origin };
   m.motifs.push(motif);
   if (m.motifs.length > MAX_MOTIFS) {
     const weakest = [...m.motifs].sort((a, b) => (a.liked * 8 + a.visits + a.lastTurn / 100) - (b.liked * 8 + b.visits + b.lastTurn / 100))[0];
@@ -197,7 +216,7 @@ export function evolveTurn(played: Note[], memory: EvolutionMemory, raga: Raga |
     whisper: recurring ? 'That shape is returning. Here it is again.' : 'Your phrase, reflected back. Let’s see where it goes.' };
   if (action === 'turn') {
     echo[index] = { ...echo[index], semi: neighbours[0], bend: undefined, kan: undefined };
-    response = { notes: echo, move: 'echo', offer: null, whisper: 'The same idea, with one small turn. Keep it if it feels good.' };
+    response = { notes: echo, move: 'variation', offer: null, whisper: 'The same idea, with one small turn. Keep it if it feels good.' };
   } else if (action === 'tail') {
     // Keep the recorded prefix intact. Only the little added ending is synthesized.
     const tail = rememberedNotes(played.slice(-2));

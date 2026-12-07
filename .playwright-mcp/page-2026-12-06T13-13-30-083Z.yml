@@ -1,0 +1,32 @@
+- generic [ref=e2]:
+  - region "Notifications (F8)":
+    - list
+  - region "Notifications alt+T"
+  - main [ref=e4]:
+    - generic [ref=e5]:
+      - heading "Flute Companion" [level=1] [ref=e7]
+      - group "App view" [ref=e9]:
+        - button "Companion" [pressed] [ref=e10] [cursor=pointer]
+        - button "Engineering" [ref=e13] [cursor=pointer]
+        - button "Ultra" [ref=e20] [cursor=pointer]
+        - button "Looper" [ref=e25] [cursor=pointer]
+    - generic [ref=e31]:
+      - generic [ref=e32]:
+        - paragraph [ref=e33]: A shared sound · play, reflect, discover
+        - group "How we play" [ref=e34]:
+          - button "Play together" [pressed] [ref=e35] [cursor=pointer]
+          - button "Echo me" [ref=e36] [cursor=pointer]
+          - button "Small variation" [ref=e37] [cursor=pointer]
+          - button "Raga palette" [ref=e38] [cursor=pointer]
+          - button "Guided practice" [ref=e39] [cursor=pointer]
+      - generic [ref=e40]: Resting
+      - paragraph [ref=e44]: Bring any little idea. We’ll listen, reflect, and see what grows.
+      - generic "Our evolving dialogue" [ref=e45]:
+        - paragraph [ref=e46]: Your sound is our starting point. No sequence to follow.
+      - paragraph [ref=e47]: "We take turns: I listen while you play, then you listen to my reply."
+    - generic [ref=e48]:
+      - button "Begin" [ref=e49] [cursor=pointer]
+      - button "Play tanpura drone" [ref=e50] [cursor=pointer]
+      - button "Play beats with me" [ref=e51] [cursor=pointer]
+      - button "Settings" [ref=e52] [cursor=pointer]
+    - paragraph [ref=e53]: Resting

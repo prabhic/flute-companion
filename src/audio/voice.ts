@@ -24,7 +24,7 @@ export function createOutput(ctx: AudioContext, monitor?: AnalyserNode) {
   master.connect(ctx.destination);
   // A parallel, unconnected analyser observes the final dry + wet mix without changing it.
   if (monitor) master.connect(monitor);
-  return input;
+  return { input, dry: master };
 }
 
 let noiseBuf: AudioBuffer | null = null;
@@ -276,8 +276,36 @@ export function startDrone(ctx: AudioContext, out: AudioNode, saHz: number) {
 }
 
 export interface Recording {
+  echoDuration?: number;
   buffer: AudioBuffer;
   t0: number; // ctx time of the buffer's first sample
+}
+
+/** A literal echo preserves the captured performance and omits the quiet endpoint wait. */
+export function playRecording(ctx: AudioContext, out: AudioNode, rec: Recording, at = ctx.currentTime + 0.12) {
+  const bus = ctx.createGain();
+  const duration = rec.echoDuration ?? rec.buffer.duration;
+  const data = rec.buffer.getChannelData(0).subarray(0, Math.ceil(duration * rec.buffer.sampleRate));
+  let peak = 0;
+  for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+  const gain = peak > 0 ? Math.min(8, 0.6 / peak) : 1;
+  const edge = Math.min(0.004, duration / 2);
+  const end = at + duration;
+  bus.gain.setValueAtTime(0, at);
+  bus.gain.linearRampToValueAtTime(gain, at + edge);
+  bus.gain.setValueAtTime(gain, end - edge);
+  bus.gain.linearRampToValueAtTime(0, end);
+  bus.connect(out);
+  const source = ctx.createBufferSource();
+  source.buffer = rec.buffer;
+  source.connect(bus);
+  source.onended = () => { source.disconnect(); bus.disconnect(); };
+  source.start(at, 0, duration);
+  return { end, stop: () => {
+    bus.gain.cancelScheduledValues(ctx.currentTime);
+    bus.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
+    try { source.stop(ctx.currentTime + 0.08); } catch { /* already ended */ }
+  } };
 }
 
 export interface OwnSegment {
@@ -314,8 +342,9 @@ export function playOwnVoice(ctx: AudioContext, out: AudioNode, rec: Recording, 
     const outLen = len / rate;
     const first = i === 0;
     const last = i === segs.length - 1;
-    g.gain.setValueAtTime(first ? 1 : 0, t);
-    if (!first) g.gain.linearRampToValueAtTime(1, t + XFADE);
+    g.gain.setValueAtTime(0, t);
+    const attack = first ? 0.004 : XFADE;
+    g.gain.linearRampToValueAtTime(1, t + Math.min(attack, outLen / 2));
     g.gain.setValueAtTime(1, t + outLen - (last ? Math.min(0.15, outLen / 2) : 0));
     g.gain.linearRampToValueAtTime(0, t + outLen + (last ? 0 : XFADE));
     src.connect(g).connect(bus);
